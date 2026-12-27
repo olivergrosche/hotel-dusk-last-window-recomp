@@ -4,6 +4,7 @@
 #![cfg_attr(feature = "package", windows_subsystem = "windows")]
 
 mod controls;
+mod launcher;
 mod menu;
 mod pad;
 mod patch;
@@ -197,6 +198,7 @@ fn boot(
     mem.video.painter = painter;
     mem.puzzle.button = skip;
     mem.dialogue = log;
+    mem.achievements.output = launcher::connect();
     if let Some(sound) = sound {
         mem.arm7.set_sound_output(sound);
     }

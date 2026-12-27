@@ -1,3 +1,4 @@
+use crate::achievements::Achievements;
 use crate::arm7::Arm7;
 use crate::dma::{self, Position};
 use crate::io::{Io, VRAMCNT, VRAMCNT_END};
@@ -44,6 +45,7 @@ pub struct Memory {
     pub overlays : Overlays,
     pub puzzle : Puzzle,
     pub dialogue : Log,
+    pub achievements : Achievements,
 }
 
 impl Default for Memory {
@@ -67,6 +69,7 @@ impl Default for Memory {
             overlays : Overlays::new(),
             puzzle : Puzzle::default(),
             dialogue : Log::default(),
+            achievements : Achievements::default(),
         }
     }
 }

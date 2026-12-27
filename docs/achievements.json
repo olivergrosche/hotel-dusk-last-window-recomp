@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "game": "hotel-dusk-recomp",
+  "source": "events",
+  "versions": ">=0.1.9",
+  "achievements": [
+    {"id": 1, "title": "Sign Here, Please", "description": "Fill in the registration card at the front desk", "points": 5, "event": "card_signed", "icon": "book"},
+    {"id": 2, "title": "Long Drive, Short Welcome", "description": "Finish chapter 1", "points": 10, "type": "progression", "event": "chapter_1_done", "icon": "done"},
+    {"id": 3, "title": "Somebody Else's Name", "description": "Finish chapter 2", "points": 10, "type": "progression", "event": "chapter_2_done", "icon": "done"},
+    {"id": 4, "title": "Dinner Is Served", "description": "Finish chapter 3", "points": 10, "type": "progression", "event": "chapter_3_done", "icon": "done"},
+    {"id": 5, "title": "Keys That Aren't Yours", "description": "Finish chapter 4", "points": 10, "type": "progression", "event": "chapter_4_done", "icon": "done"},
+    {"id": 6, "title": "Dirty Laundry", "description": "Finish chapter 5", "points": 10, "type": "progression", "event": "chapter_5_done", "icon": "done"},
+    {"id": 7, "title": "One More Bourbon", "description": "Finish chapter 6", "points": 10, "type": "progression", "event": "chapter_6_done", "icon": "done"},
+    {"id": 8, "title": "Trim the Tree", "description": "Finish chapter 7", "points": 10, "type": "progression", "event": "chapter_7_done", "icon": "done"},
+    {"id": 9, "title": "Old Photographs", "description": "Finish chapter 8", "points": 10, "type": "progression", "event": "chapter_8_done", "icon": "done"},
+    {"id": 10, "title": "Down to the Cellar", "description": "Finish chapter 9", "points": 10, "type": "progression", "event": "chapter_9_done", "icon": "done"},
+    {"id": 11, "title": "Checking Out", "description": "Finish the story", "points": 50, "type": "win", "event": "story_done", "icon": "trophy"},
+    {"id": 12, "title": "The Other Side", "description": "Solve Melissa's second jigsaw and find out what it hides", "points": 10, "event": "jigsaw_solved", "icon": "puzzle"},
+    {"id": 13, "title": "Two Hands Needed", "description": "Bring the light back in the dark hotel", "points": 10, "event": "breaker_solved", "icon": "bolt"},
+    {"id": 14, "title": "Playing with Matches", "description": "Solve both match puzzles in the bar", "points": 10, "type": "missable", "event": "matches_solved", "icon": "flame"},
+    {"id": 15, "title": "Side B", "description": "Repair a broken cassette tape", "points": 10, "event": "cassette_fixed", "icon": "music"},
+    {"id": 16, "title": "Just in Time", "description": "Help a guest who needs you at once", "points": 25, "event": "guest_saved", "icon": "heart"},
+    {"id": 17, "title": "Plain Text", "description": "Read the message in the coded letter", "points": 25, "event": "cipher_solved", "icon": "unlock"},
+    {"id": 18, "title": "Any Requests?", "description": "Play a song on the jukebox", "points": 5, "type": "missable", "event": "jukebox_played", "icon": "music"},
+    {"id": 19, "title": "Right Up the Alley", "description": "Play a round of bowling", "points": 5, "type": "missable", "event": "bowling_played", "icon": "target"},
+    {"id": 20, "title": "Lucky Numbers", "description": "Win the special prize of the vending machine", "points": 10, "type": "missable", "event": "prize_won", "icon": "gift"},
+    {"id": 21, "title": "Model Guest", "description": "Finish the story without ever choosing \"Try Again\"", "points": 50, "type": "missable", "event": "never_lost", "icon": "crown"},
+    {"id": 22, "title": "The Same Room, Please", "description": "Finish the story a second time with your finished save", "points": 25, "bonus": true, "event": "story_done_again", "icon": "endless"},
+    {"id": 23, "title": "Something Nostalgic", "description": "Find what only a returning guest can find", "points": 50, "bonus": true, "event": "treasure_found", "icon": "secret"}
+  ]
+}

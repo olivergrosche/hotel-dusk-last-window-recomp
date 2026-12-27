@@ -6,7 +6,8 @@
 //! says so and leaves the result "solved" behind, as if the player had done
 //! it. Everything after that is done by the game itself.
 
-use crate::{Cpu, Memory};
+use crate::{Cpu, Memory, achievements};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -45,6 +46,10 @@ pub struct Puzzle {
     number : u32,
     /// The common part of the puzzle that is open.
     part : Option<u32>,
+    /// The number of the puzzle that was opened last.
+    opened : u32,
+    /// The numbers of the puzzles that were skipped and not opened again.
+    pub skipped : BTreeSet<u32>,
 }
 
 /// The game makes the process with the number in R0.
@@ -58,6 +63,8 @@ unsafe extern "C" fn process_made(cpu : *const Cpu, mem : *mut Memory) {
 unsafe extern "C" fn puzzle_opened(cpu : *const Cpu, mem : *mut Memory) {
     let (cpu, mem) = unsafe { (&*cpu, &mut *mem) };
     mem.puzzle.part = can_be_skipped(mem.puzzle.number).then_some(cpu.r[0]);
+    mem.puzzle.opened = mem.puzzle.number;
+    mem.puzzle.skipped.remove(&mem.puzzle.number);
 }
 
 /// The uppermost process was called for this picture. R0 is its answer, R4
@@ -73,12 +80,14 @@ unsafe extern "C" fn process_ran(cpu : *mut Cpu, mem : *mut Memory) {
         let result = mem.read32(part + RESULT);
         mem.write16(result, SOLVED);
         cpu.r[0] = CLOSE;
+        mem.puzzle.skipped.insert(mem.puzzle.opened);
     }
     let closes = CLOSING.contains(&cpu.r[0]);
     if part.is_some() && closes {
         mem.puzzle.part = None;
     }
     mem.puzzle.button.enabled.store(part.is_some() && !closes, Relaxed);
+    achievements::look(mem);
 }
 
 #[cfg(test)]
@@ -120,6 +129,7 @@ mod tests {
         assert_eq!(picture(&mut cpu, &mut mem, 0), (CLOSE, false));
         assert_eq!(mem.read16(ANSWER), SOLVED);
         assert_eq!(picture(&mut cpu, &mut mem, 0), (0, false));
+        assert!(mem.puzzle.skipped.contains(&41));
     }
 
     /// Without the button nothing changes, and a puzzle that closed itself is

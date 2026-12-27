@@ -37,6 +37,11 @@ Closing the console: hold Space for a moment.
 Blowing: hold M. The game does not listen to the microphone of the PC.
 Stuck: while a puzzle is open, the F1 menu has the button "Skip this puzzle".
 
+ACHIEVEMENTS
+Start the game from RecompLauncher to get them. The launcher shows and keeps
+them. A skipped puzzle does not count. If you skip one or use fast forward,
+the launcher marks what you reach until you close the game as Casual.
+
 PATCHES
 Put translations and other patches (.bps or .ips) into data\patches and start
 the game. They are used in the order of their names. Your ROM stays as it is.

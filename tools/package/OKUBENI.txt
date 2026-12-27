@@ -37,6 +37,11 @@ Konsolu kapatmak: Boşluk'u kısa süre basılı tut.
 Üflemek: M'yi basılı tut. Oyun bilgisayarın mikrofonunu dinlemez.
 Takılırsan: bulmaca açıkken F1 menüsünde "Bulmacayı atla" düğmesi çıkar.
 
+BAŞARIMLAR
+Oyunu RecompLauncher'dan açarsan gelirler, onları launcher gösterir ve saklar.
+Atlanan bulmaca sayılmaz. Bulmaca atlarsan ya da hızlandırmayı kullanırsan,
+oyunu kapatana kadar yaptıkların launcher'da "Casual" olarak görünür.
+
 YAMALAR
 Çevirileri ve başka yamaları (.bps ya da .ips) data\patches klasörüne koy ve
 oyunu başlat. Adlarının sırasıyla uygulanırlar. ROM dosyan değişmez.
