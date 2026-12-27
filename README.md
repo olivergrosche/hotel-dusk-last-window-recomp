@@ -5,6 +5,8 @@ An unofficial PC and Android version of the Nintendo DS game *Hotel Dusk: Room
 and compiled for your device, and a runtime written in Rust does what the
 console did.
 
+<a href="https://recomplauncher.com/game/hotel-dusk-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ![Kyle Hyde and Dunning talk, one on each page of the book](docs/images/talk.jpg)
 
 **There are no game files here.** You need the ROM of your own copy, and the
@@ -32,6 +34,9 @@ Nintendo or Cing.
 2. Download the zip for Windows from the releases and unpack it into a folder.
 3. Start `HotelDusk.exe` and choose your ROM. The first start takes a few
    seconds longer.
+
+[RecompLauncher](https://recomplauncher.com/game/hotel-dusk-recomp) can do the
+download and the updates for you. You choose your ROM there.
 
 It needs 64-bit Windows 10 or 11. Linux and the Steam Deck have not been tried.
 For phones and tablets, see [Android](#android).
