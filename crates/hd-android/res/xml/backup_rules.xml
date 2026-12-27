@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as backup.xml since Android 12 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="game.sav" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="game.sav" />
+    </device-transfer>
+</data-extraction-rules>

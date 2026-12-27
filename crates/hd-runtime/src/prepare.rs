@@ -14,7 +14,11 @@ use zip::ZipArchive;
 /// The European version, the only one whose addresses the runtime knows.
 const GAME : &[u8; 4] = b"AWIP";
 
+/// The translated code. RecompLauncher knows the first name.
+const LIBRARY : &str = if cfg!(target_os = "android") { "game.so" } else { "game.dll" };
+
 /// Folder of the compiler, next to the program.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const COMPILER : &str = "tcc";
 
 /// Parts of the runtime that are compiled together with the game.
@@ -49,12 +53,12 @@ fn is_known(rom : &[u8]) -> Result<(), String> {
 /// yet it is made, which takes some seconds; `progress` gets the part that is
 /// done and what comes now.
 pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : impl Fn(f32, &str)) -> Result<PathBuf, String> {
-    let program = std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}"))?;
+    let program = program()?;
     // Copies of the saved games leave out what is in a folder with this name
     let dir = dir.join("cache");
     // RecompLauncher waits for a file whose name it knows, so what the library
     // belongs to is in a file of its own
-    let (library, note) = (dir.join("game.dll"), dir.join("game.txt"));
+    let (library, note) = (dir.join(LIBRARY), dir.join("game.txt"));
 
     // Another program or other code needs another library. Texts and pictures
     // of the ROM may change
@@ -78,8 +82,7 @@ pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : im
         hd_recomp::extract::write(&work.join(name), content.as_bytes())?;
     }
     progress(0.6, &say!("Çevrilen kod derleniyor", "Compiling the translated code"));
-    copy(&program.with_file_name(COMPILER), &work)?;
-    let made = compile(&work)?;
+    let made = compile(&work, &program)?;
 
     // Only a complete library gets its name, and the note comes last. The old
     // library cannot be replaced while another window plays with it
@@ -91,13 +94,50 @@ pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : im
     Ok(library)
 }
 
-/// Runs the compiler in the folder `work`, which has a copy of it and all
-/// files: it cannot cope with every letter in a path, but with short names.
-fn compile(work : &Path) -> Result<PathBuf, String> {
-    const LIBRARY : &str = "game.dll";
-    let list = fs::read_to_string(work.join("files.txt")).map_err(|e| say!("files.txt okunamadı: {e}", "files.txt could not be read: {e}"))?;
+/// The file of the program itself.
+#[cfg(not(target_os = "android"))]
+fn program() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}"))
+}
+
+/// The folder where Android puts the libraries of the app. Only there an app may
+/// have programs that it runs: developer.android.com, "Behavior changes: apps
+/// targeting API 29+", "Removed execute permission for app home directory".
+#[cfg(target_os = "android")]
+fn program() -> Result<PathBuf, String> {
+    let folder = std::env::var_os("HD_LIBRARIES").ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known"))?;
+    Ok(Path::new(&folder).join("libhoteldusk.so"))
+}
+
+/// The compiler for the folder `work`. It cannot cope with every letter in a
+/// path, but with short names, so it is copied there with its files.
+#[cfg(not(target_os = "android"))]
+fn compiler(work : &Path, program : &Path) -> Result<Command, String> {
+    copy(&program.with_file_name(COMPILER), work)?;
     let mut command = Command::new(work.join("tcc.exe"));
-    command.args(["-B.", "-Iinclude", "-Llib", "-I.", "-shared", "-DHD_LIBRARY", "-o", LIBRARY, "hd_library.c"]);
+    command.args(["-B.", "-Iinclude", "-Llib"]);
+    Ok(command)
+}
+
+/// Here the compiler is called like a library, or Android would not unpack it. It
+/// needs no files but one.
+#[cfg(target_os = "android")]
+fn compiler(work : &Path, program : &Path) -> Result<Command, String> {
+    const STDINT : &str = "typedef signed char int8_t; typedef short int16_t; typedef int int32_t; typedef long long int64_t;
+typedef unsigned char uint8_t; typedef unsigned short uint16_t; typedef unsigned int uint32_t; typedef unsigned long long uint64_t;
+";
+    hd_recomp::extract::write(&work.join("stdint.h"), format!("#pragma once\n{STDINT}").as_bytes())?;
+    let mut command = Command::new(program.with_file_name("libtcc.so"));
+    // There every function is visible for the program
+    command.args(["-nostdlib", "-D__declspec(x)="]);
+    Ok(command)
+}
+
+/// Runs the compiler in the folder `work`, which has all files.
+fn compile(work : &Path, program : &Path) -> Result<PathBuf, String> {
+    let list = fs::read_to_string(work.join("files.txt")).map_err(|e| say!("files.txt okunamadı: {e}", "files.txt could not be read: {e}"))?;
+    let mut command = compiler(work, program)?;
+    command.args(["-I.", "-shared", "-DHD_LIBRARY", "-o", LIBRARY, "hd_library.c"]);
     command.args(list.lines()).current_dir(work).stdin(Stdio::null());
     #[cfg(windows)]
     {
@@ -115,6 +155,7 @@ fn compile(work : &Path) -> Result<PathBuf, String> {
 }
 
 /// The files that can hold the game.
+#[cfg(not(target_os = "android"))]
 pub const ROMS : [&str; 2] = ["nds", "zip"];
 
 /// Reads a ROM, also out of a zip: the first file in there that is one.
@@ -154,6 +195,7 @@ fn clear(dir : &Path) -> Result<(), String> {
 }
 
 /// Copies what is in the folder `from`, also in folders inside of it.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn copy(from : &Path, to : &Path) -> Result<(), String> {
     let error = |e| say!("{} kopyalanamadı: {e}", "{} could not be copied: {e}", from.display());
     fs::create_dir_all(to).map_err(error)?;
@@ -179,11 +221,11 @@ mod tests {
     fn only_the_known_rom() {
         let rom = |code : &[u8]| [&[0; 12], code, &[0; 16]].concat();
         assert_eq!(is_known(&rom(b"AWIP")), Ok(()));
-        assert!(is_known(&rom(b"AWIE")).unwrap_err().contains("bölge"));
-        assert!(is_known(&rom(b"ABCP")).unwrap_err().contains("değil"));
+        assert!(is_known(&rom(b"AWIE")).unwrap_err().contains("another region"));
+        assert!(is_known(&rom(b"ABCP")).unwrap_err().contains("not a ROM"));
         assert!(is_known(&[0; 5]).is_err());
         // Right game, but the rest of the file is missing
-        assert!(code(&rom(b"AWIP")).is_err_and(|e| e.contains("bozuk")));
+        assert!(code(&rom(b"AWIP")).is_err_and(|e| e.contains("damaged")));
     }
 
     /// The ROM is found in a zip behind another file, and only there.

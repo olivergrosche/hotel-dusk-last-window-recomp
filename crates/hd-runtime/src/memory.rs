@@ -1,5 +1,6 @@
 use crate::achievements::Achievements;
 use crate::arm7::Arm7;
+use crate::artist;
 use crate::dma::{self, Position};
 use crate::io::{Io, VRAMCNT, VRAMCNT_END};
 use crate::overlays::Overlays;
@@ -36,6 +37,8 @@ pub struct Memory {
     pub(crate) palette : Vec<u8>,
     pub(crate) oam : Vec<u8>,
     pub(crate) vram : Vram,
+    /// The game was at the palettes or the objects.
+    pub(crate) colors_used : bool,
     pub video : Video,
     pub io : Io,
     pub arm7 : Arm7,
@@ -61,6 +64,7 @@ impl Default for Memory {
             palette : vec![0; PALETTE_SIZE],
             oam : vec![0; OAM_SIZE],
             vram : Vram::default(),
+            colors_used : true,
             video : Video::default(),
             io : Io::default(),
             arm7 : Arm7::default(),
@@ -78,6 +82,7 @@ impl Memory {
     /// The `N` bytes at `addr`, which must be aligned to `N`. Areas repeat
     /// within their address range, hence the masks.
     fn at<const N : usize>(&mut self, addr : u32) -> &mut [u8; N] {
+        self.colors_used |= matches!(addr >> 24, 5 | 7);
         let found = match addr >> 24 {
             0 | 1 => Some((&mut self.itcm, addr as usize % ITCM_SIZE)),
             _ if self.dtcm_base.is_some_and(|base| addr.wrapping_sub(base) < DTCM_SIZE as u32) => {
@@ -161,13 +166,19 @@ impl Memory {
         }
     }
 
-    fn read_vram<const N : usize>(&self, addr : u32) -> [u8; N] {
+    fn read_vram<const N : usize>(&mut self, addr : u32) -> [u8; N] {
         let (area, offset) = cpu_area(addr);
+        if self.vram.is_lent(area, offset) {
+            artist::bring_back(self);
+        }
         self.vram.read(area, offset)
     }
 
     fn write_vram<const N : usize>(&mut self, addr : u32, value : [u8; N]) {
         let (area, offset) = cpu_area(addr);
+        if self.vram.is_lent(area, offset) {
+            artist::bring_back(self);
+        }
         self.vram.write(area, offset, value);
     }
 

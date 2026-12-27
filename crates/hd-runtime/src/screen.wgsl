@@ -28,6 +28,8 @@ struct Settings {
     soft : u32,
     // Whether letters are smooth lines, or squares like on the console
     has_smooth_text : u32,
+    // Whether there is any letter in `inks`
+    has_letters : u32,
 }
 
 struct Corner {
@@ -143,6 +145,9 @@ fn with_square_letter(color : vec3f, at : vec2f, size : vec2f) -> vec4f {
 // Draws the letter at a place over the color, if there is one. A pixel of the
 // window is `size` pixels of the picture wide and high.
 fn with_letter(color : vec3f, at : vec2f, size : vec2f) -> vec4f {
+    if settings.has_letters == 0 {
+        return vec4f(color, 1);
+    }
     if settings.has_smooth_text == 0 {
         return with_square_letter(color, at, size);
     }
@@ -180,6 +185,18 @@ fn curve(at : vec2f) -> vec3f {
     return clamp(color, vec3f(0), vec3f(1));
 }
 
+// Shows `enlarged`, which `show` has drawn in a smaller size. That is much less
+// work for a large window. Its pixels stay squares in the same way as in `show`,
+// but here the sampler mixes the colors: between the middles of two pixels.
+@fragment
+fn stretch(corner : Corner) -> @location(0) vec4f {
+    let size = vec2f(textureDimensions(enlarged));
+    let at = corner.at * size;
+    let border = round(at);
+    let middle = border - 0.5 + second_share(at, border, fwidth(at));
+    return textureSampleLevel(enlarged, blend, middle / size, 0);
+}
+
 // Every plain pixel of the picture stays a sharp square, unless `soft` is on.
 // Only on the border of two of them, in the width of one pixel of the window,
 // their colors are mixed: without that some squares would be wider than others
@@ -202,6 +219,10 @@ fn show(corner : Corner) -> @location(0) vec4f {
         drawing = curve(corner.at);
     }
     var color = vec3f(0);
+    if !has_drawing && all(second * (1 - second) == vec2f(0)) {
+        // Inside of a square there is nothing to mix, and most places are
+        return with_letter(color_of(pixel - 1 + vec2i(second), at), at, window_pixel);
+    }
     for (var n = 0; n < 4; n++) {
         let side = vec2i(n & 1, n >> 1);
         let weights = select(1 - second, second, side == vec2i(1));

@@ -1,7 +1,7 @@
 //! What the player can change in the menu: a key and a button of the gamepad
 //! for each action, the picture, the sound and the language. Kept in a text file.
 
-use gilrs::Button as Pad;
+use crate::pad::Button as Pad;
 use hd_runtime::{language, say};
 use std::path::Path;
 use winit::keyboard::KeyCode;
@@ -322,7 +322,7 @@ impl Settings {
                 FULL => settings.full = word == "yes",
                 GAP => settings.gap = word.parse().map_or(settings.gap, |gap : u8| gap.min(HINGE)),
                 VOLUME => settings.volume = word.parse().map_or(settings.volume, |volume : u8| volume.min(100)),
-                // Everything else is the language of the PC
+                // With everything else it stays as it is
                 LANGUAGE if ["en", "tr"].contains(&word) => settings.english = word == "en",
                 _ => {}
             }
@@ -426,7 +426,7 @@ mod tests {
     /// What is written is read back, also after keys have changed places.
     #[test]
     fn file() {
-        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, english : true, ..Settings::default() };
+        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, english : false, ..Settings::default() };
         settings.set_pad(0, Pad::RightThumb);
         settings.set_pad(3, Pad::East);
         settings.set_key(3, Key::new(KeyCode::Quote, Some('i')).unwrap());
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!((odd.volume, odd.pads[..2].to_vec()), (100, vec![Some(Pad::East), Some(Pad::South)]));
         assert_eq!(Settings::read("VOLUME = -1\n").volume, 100);
         assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [HINGE, 5, HINGE, HINGE, HINGE]);
-        assert_eq!(["en", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).english), [true, false, false]);
+        assert_eq!(["en", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).english), [true, false, true]);
     }
 
     /// Every action has a button of its own at first, and that can also be
@@ -459,10 +459,10 @@ mod tests {
         assert!(matches!(settings.pad_action(Pad::South), Some(Action::Button(1))));
         assert!(settings.pad_action(Pad::Mode).is_none());
         settings.set_pad(0, Pad::East);
-        assert_eq!([0, 1].map(|n| settings.pad(n)), ["B / Daire", "A / Çarpı"]);
+        assert_eq!([0, 1].map(|n| settings.pad(n)), ["B / Circle", "A / Cross"]);
         // An action without a button takes one away, and that is kept
         settings.set_pad(8, Pad::North);
-        assert_eq!([3, 8].map(|n| settings.pad(n)), ["-", "Y / Üçgen"]);
+        assert_eq!([3, 8].map(|n| settings.pad(n)), ["-", "Y / Triangle"]);
         assert!(matches!(settings.pad_action(Pad::North), Some(Action::Fast)));
         assert_eq!(Settings::read(&settings.write()), settings);
     }
@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(label(KeyCode::KeyI, Some('i')).as_deref(), Some("I"));
         assert_eq!(label(KeyCode::Semicolon, Some('ş')).as_deref(), Some("Ş"));
         assert_eq!(label(KeyCode::Semicolon, None).as_deref(), Some(";"));
-        assert_eq!(label(KeyCode::Space, Some(' ')).as_deref(), Some("Boşluk"));
+        assert_eq!(label(KeyCode::Space, Some(' ')).as_deref(), Some("Space"));
         assert_eq!(label(KeyCode::Numpad4, Some('4')).as_deref(), Some("Num 4"));
         let names = LIST.iter().map(|action| action.1).chain(KEYS.iter().map(|key| key.1)).chain(PADS.map(|pad| pad.1));
         names.for_each(|name| assert!(in_english(name).is_ascii(), "{name}"));

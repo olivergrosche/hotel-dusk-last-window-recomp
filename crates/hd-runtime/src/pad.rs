@@ -1,8 +1,12 @@
-//! The gamepad. Source of the calls: docs.rs/gilrs.
+//! The gamepad.
+
+#[cfg_attr(target_os = "android", path = "pad/phone.rs")]
+#[cfg_attr(not(target_os = "android"), path = "pad/pc.rs")]
+pub mod source;
 
 use crate::controls::PADS;
-use gilrs::{Axis, Button, Gamepad, Gilrs};
-use hd_runtime::say;
+pub use source::Button;
+use source::Pads;
 use std::time::{Duration, Instant};
 
 /// How far the stick has to be moved. Two directions at once are possible.
@@ -28,19 +32,20 @@ pub struct State {
 /// with the mouse and the keyboard.
 pub fn watch(tell : impl Fn(State) -> bool + Send + 'static) {
     std::thread::spawn(move || {
-        let mut pads = match Gilrs::new() {
+        let mut pads = match Pads::open() {
             Ok(pads) => pads,
-            Err(error) => return eprintln!("{}", say!("gamepad kullanılamıyor: {error}", "no gamepads: {error}")),
+            Err(error) => return eprintln!("{error}"),
         };
         let (mut old, mut speed, mut last) = (Vec::new(), [0.0; 2], Instant::now());
         loop {
             // While the stick is held nothing new happens, but the pen moves
             let moves = speed != [0.0; 2];
-            if pads.next_event_blocking(moves.then_some(TICK)).is_none() && !moves {
+            if !pads.wait(moves.then_some(TICK)) && !moves {
                 return;
             }
-            // The library keeps in mind what the events said
-            let held = held(|button| pads.gamepads().any(|(_, pad)| is_held(&pad, button)));
+            let sticks = pads.sticks();
+            // The left stick does the same as the four buttons for the directions
+            let held = held(|button| pads.is_pressed(button) || sticks.iter().any(|[left, _]| points_to(button, *left)));
             let time = last.elapsed();
             if held == old && moves && time < TICK {
                 continue; // the stick sends events faster than anybody can see
@@ -49,8 +54,7 @@ pub fn watch(tell : impl Fn(State) -> bool + Send + 'static) {
             if (held != old || moves) && !tell(State { held : held.clone(), motion }) {
                 return;
             }
-            let sticks = pads.gamepads().map(|(_, pad)| pen_speed([Axis::RightStickX, Axis::RightStickY].map(|axis| pad.value(axis))));
-            speed = sticks.into_iter().find(|speed| *speed != [0.0; 2]).unwrap_or_default();
+            speed = sticks.iter().map(|[_, right]| pen_speed(*right)).find(|speed| *speed != [0.0; 2]).unwrap_or_default();
             (old, last) = (held, Instant::now());
         }
     });
@@ -65,11 +69,6 @@ fn pen_speed([x, y] : [f32; 2]) -> [f32; 2] {
 
 fn held(is_held : impl Fn(Button) -> bool) -> Vec<Button> {
     PADS.iter().map(|(button, _)| *button).filter(|button| is_held(*button)).collect()
-}
-
-/// The left stick does the same as the four buttons for the directions.
-fn is_held(pad : &Gamepad, button : Button) -> bool {
-    pad.is_pressed(button) || points_to(button, [Axis::LeftStickX, Axis::LeftStickY].map(|axis| pad.value(axis)))
 }
 
 /// Up and right are positive.

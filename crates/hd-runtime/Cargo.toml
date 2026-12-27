@@ -27,16 +27,22 @@ egui-wgpu = { version = "0.38", default-features = false }
 cpal = "0.18"
 # The translated code, if it is a library
 libloading = "0.8"
-# Asks for the ROM and shows errors
-rfd = "0.18"
-# Gamepads
-gilrs = "0.11"
 # ROMs are often kept in a zip
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Sums that tell whether a patch fits the ROM
 crc32fast = "1"
+
+# Android has its own ways for these, see crates/hd-android
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Asks for the ROM and shows errors
+rfd = "0.18"
+# Gamepads
+gilrs = "0.11"
 # The language of the player
 sys-locale = "0.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
 
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }

@@ -12,8 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 /// Samples in the queue when it begins to play, about 60 ms: some pictures
-/// take longer than others. This is also how late the sound is.
-const START : usize = SAMPLE_RATE as usize * 60 / 1000;
+/// take longer than others, on phones even more. This is also how late the
+/// sound is.
+const START : usize = SAMPLE_RATE as usize * if cfg!(target_os = "android") { 90 } else { 60 } / 1000;
 
 /// The queue may grow to this many samples, about 150 ms.
 const FULL : usize = SAMPLE_RATE as usize * 150 / 1000;

@@ -9,6 +9,7 @@ use hd_runtime::achievements::{Message, Output};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Write};
+use std::net::{Ipv4Addr, TcpStream};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
@@ -24,9 +25,35 @@ const HELLO : &str = concat!(r#"{"t":"hello","sdk":1,"console":"","memory":false
 pub fn connect() -> Option<Output> {
     let pipe = std::env::var_os("RL_SESSION")?;
     let (sender, lines) = channel();
-    std::thread::spawn(move || talk(&lines, || File::options().read(true).write(true).open(&pipe), listen));
+    std::thread::spawn(move || match pipe.to_str().and_then(socket) {
+        Some((address, key)) => talk(&lines, || greet(TcpStream::connect(address)?, key), listen_socket),
+        None => talk(&lines, || File::options().read(true).write(true).open(&pipe), listen),
+    });
     // The thread only ends after the sender is gone
     Some(Box::new(move |message, frame| drop(sender.send(line(message, frame)))))
+}
+
+/// Android has no pipes for this: `tcp:<port>:<key>`, a door of the device that
+/// other apps could knock on, too. Hence the key.
+fn socket(session : &str) -> Option<((Ipv4Addr, u16), &str)> {
+    let (port, key) = session.strip_prefix("tcp:")?.split_once(':')?;
+    Some(((Ipv4Addr::LOCALHOST, port.parse().ok()?), key))
+}
+
+fn greet(mut socket : TcpStream, key : &str) -> io::Result<TcpStream> {
+    send(&mut socket, key)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket)
+}
+
+/// The same as `listen` for a socket, which can be asked without waiting.
+fn listen_socket(socket : &mut TcpStream) -> io::Result<()> {
+    match io::copy(socket, &mut io::sink()) {
+        // Only a socket that the other side has closed comes to an end
+        Ok(_) => Err(io::ErrorKind::ConnectionAborted.into()),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 fn line(message : Message, frame : u32) -> String {
@@ -142,6 +169,30 @@ mod tests {
         let event = |frame| line(Message::Event("jigsaw_solved"), frame);
         let expected = [HELLO.into(), event(1), HELLO.into(), event(2), event(3)];
         assert_eq!(text.borrow().lines().collect::<Vec<_>>(), expected);
+    }
+
+    /// Over a socket the key comes first, and the end of the launcher is noticed.
+    #[test]
+    fn over_a_socket() {
+        use std::io::{BufRead, BufReader};
+        let server = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let session = format!("tcp:{}:a:key", server.local_addr().unwrap().port());
+        let (address, key) = socket(&session).unwrap();
+        let mut client = greet(TcpStream::connect(address).unwrap(), key).unwrap();
+        send(&mut client, HELLO).unwrap();
+        let mut lines = BufReader::new(server.accept().unwrap().0);
+        for expected in ["a:key", HELLO] {
+            let mut line = String::new();
+            lines.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), expected);
+        }
+        assert!(listen_socket(&mut client).is_ok());
+        drop(lines);
+        assert!((0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            listen_socket(&mut client).is_err()
+        }));
+        assert_eq!(socket(r"\\.\pipe\x"), None);
     }
 
     /// The lines as the launcher wants them.

@@ -200,10 +200,10 @@ mod tests {
         let patch = file(source, target, &steps);
         assert_eq!(apply(source.to_vec(), &patch).unwrap(), target);
         // Another ROM, a changed patch, and one that is cut off
-        assert!(apply(target.to_vec(), &patch).unwrap_err().contains("başka bir ROM"));
+        assert!(apply(target.to_vec(), &patch).unwrap_err().contains("another ROM"));
         let mut changed = patch.clone();
         changed[12] ^= 1;
-        assert!(apply(source.to_vec(), &changed).unwrap_err().contains("bozuk"));
+        assert!(apply(source.to_vec(), &changed).unwrap_err().contains("damaged"));
         assert!((0..patch.len()).all(|end| apply(source.to_vec(), &patch[..end]).is_err()));
     }
 
@@ -220,7 +220,7 @@ mod tests {
         ];
         for step in bad {
             let patch = file(b"Hotel Dusk", &[b'x'; 20], &[step]);
-            assert!(apply(b"Hotel Dusk".to_vec(), &patch).unwrap_err().contains("bozuk"));
+            assert!(apply(b"Hotel Dusk".to_vec(), &patch).unwrap_err().contains("damaged"));
         }
     }
 

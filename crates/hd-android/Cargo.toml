@@ -1,0 +1,44 @@
+# The program for Android: the same source as hd-runtime's program, but a
+# library, because there an app loads it. It is not part of the workspace, since
+# it only compiles for Android.
+[workspace]
+
+[package]
+name = "hd-android"
+version = "0.1.8"
+edition = "2024"
+publish = false
+
+[lib]
+name = "hoteldusk"
+path = "../hd-runtime/src/main.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = ["package"]
+package = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(has_generated)"] }
+
+[dependencies]
+hd-recomp = { path = "../hd-recomp" }
+hd-rom = { path = "../hd-rom" }
+# Without the folder generated\, as in the package for the PC
+hd-runtime = { path = "../hd-runtime", features = ["package"] }
+winit = { version = "0.30", features = ["android-native-activity"] }
+wgpu = "30"
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+egui-winit = { version = "0.38", default-features = false }
+egui-wgpu = { version = "0.38", default-features = false }
+cpal = "0.18"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+crc32fast = "1"
+
+[profile.release]
+panic = "unwind"
+strip = true
+
+# In one piece, so that small functions can be inlined everywhere
+[profile.release.package.hd-runtime]
+codegen-units = 1

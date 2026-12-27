@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- package, versionCode and versionName come from tools/package-android.ps1 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ygtefemir.hoteldusk">
+    <!-- For the achievements of RecompLauncher, over a socket of the device itself -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400000" android:required="false" />
+    <!-- extractNativeLibs: the compiler is a program, which only runs from a folder -->
+    <application android:label="Hotel Dusk" android:icon="@drawable/icon" android:theme="@style/Page"
+        android:extractNativeLibs="true" android:allowBackup="true"
+        android:fullBackupContent="@xml/backup" android:dataExtractionRules="@xml/backup_rules" android:isGame="true">
+        <activity android:name="hoteldusk.Start" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="hoteldusk.Game" android:exported="false" android:process=":game"
+            android:screenOrientation="sensorLandscape" android:theme="@style/Game"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale">
+            <meta-data android:name="android.app.lib_name" android:value="hoteldusk" />
+        </activity>
+    </application>
+</manifest>

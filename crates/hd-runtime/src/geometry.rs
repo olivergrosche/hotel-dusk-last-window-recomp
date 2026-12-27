@@ -71,6 +71,7 @@ pub struct Corner {
     pub values : [i64; 5],
 }
 
+#[derive(Clone)]
 pub struct Polygon {
     pub corners : Vec<Corner>,
     /// Seen from its edge: drawn as a line.
@@ -82,7 +83,7 @@ pub struct Polygon {
 }
 
 /// The polygons of one picture.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scene {
     pub polygons : Vec<Polygon>,
     /// Translucent polygons stay in the order of the game.

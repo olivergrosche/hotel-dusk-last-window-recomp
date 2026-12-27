@@ -8,12 +8,13 @@
 //! drawings has no large picture, because it would show nothing more.
 
 use crate::geometry::{Corner, Polygon, Scene};
-use crate::io::Io;
+use crate::clock::Clock;
 use crate::letters::Letters;
 use crate::origin::{Origins, PICTURES};
-use crate::raster::{self, PART_BITS, Pixel};
+use crate::raster::{self, Rules, PART_BITS, Pixel};
 use crate::video::{HEIGHT, WIDTH};
 use crate::vram::{Area, Vram};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wgpu::*;
@@ -26,6 +27,8 @@ const DEPTHS : TextureFormat = TextureFormat::Depth24PlusStencil8;
 /// Textures, then their palettes.
 const TEXTURE_SIZE : usize = 0x8_0000;
 const MEMORY_SIZE : usize = TEXTURE_SIZE + 0x2_0000;
+/// The memory of the textures is compared and sent in parts of this size.
+const PART : usize = 0x1000;
 
 /// Polygons that are drawn in one go.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -72,6 +75,12 @@ pub struct Large {
     pub text : bool,
     /// What a slow graphics card does not have to do.
     pub spared : Spared,
+    /// Pictures may not be larger than this now, in the same measure as `scale`.
+    pub largest : u32,
+    /// How long the graphics card needs for the window, if that is known.
+    pub window_time : Option<Duration>,
+    /// This much is always spared.
+    pub least : Spared,
     /// The large pictures, by their number in `Origins`.
     pub pictures : Option<Texture>,
     pub letters : Letters,
@@ -114,6 +123,11 @@ impl Large {
 /// A game that waits longer than this for a picture may get too slow: it has
 /// 16.7 ms for everything.
 const LONG_WAIT : Duration = Duration::from_millis(5);
+/// A graphics card that needs longer than this for all of a picture is too slow
+/// if the processor draws the small ones. If it is as fast as the second time,
+/// it could do more: the next step can be more than twice as much work.
+const LONG_WORK : Duration = Duration::from_millis(11);
+const SHORT_WORK : Duration = Duration::from_millis(5);
 /// So many pictures are looked at together, and if so many of them are late, the
 /// next ones are less work. One late picture means nothing: Windows may have
 /// been busy.
@@ -152,10 +166,20 @@ impl Default for Pace {
 impl Pace {
     /// The game had to wait for a picture.
     fn waited(&mut self, time : Duration) {
-        let late = time > LONG_WAIT;
+        self.saw(time > LONG_WAIT, time <= LONG_WAIT);
+    }
+
+    /// So long the graphics card was busy with a picture. Without a clock it
+    /// keeps doing little.
+    fn worked(&mut self, time : Option<Duration>) {
+        self.saw(time.is_some_and(|time| time > LONG_WORK), time.is_some_and(|time| time < SHORT_WORK));
+    }
+
+    /// One more picture. The step can be taken back if it `could_do_more`.
+    fn saw(&mut self, late : bool, could_do_more : bool) {
         self.pictures += 1;
         self.late += late as u32;
-        self.good = if late { 0 } else { self.good + 1 };
+        self.good = if could_do_more { self.good + 1 } else { 0 };
         if self.pictures == WATCHED {
             if self.late >= TOO_MANY && self.step + 1 < STEPS.len() {
                 self.step += 1;
@@ -183,7 +207,8 @@ pub struct Painter {
     device : Device,
     queue : Queue,
     layout : BindGroupLayout,
-    small : Drawing,
+    /// None if the processor draws the small pictures.
+    small : Option<Drawing>,
     large : Drawing,
     colors : Texture,
     depths : Texture,
@@ -200,19 +225,23 @@ pub struct Painter {
     picture : Buffer,
     /// What draws the small picture.
     submission : Option<SubmissionIndex>,
+    /// For the large pictures.
+    clock : Clock,
     bytes : Vec<u8>,
+    /// What `memory` holds: a new buffer is full of zeros.
+    sent : Vec<u8>,
 }
 
 /// Something in the scene that only `raster` can do.
-pub fn missing(io : &Io, scene : &Scene) -> Option<&'static str> {
+pub fn missing(rules : &Rules, scene : &Scene) -> Option<&'static str> {
     let any = |test : fn(&Polygon) -> bool| scene.polygons.iter().any(test);
-    if raster::background(io).alpha == 0 {
+    if raster::background(rules).alpha == 0 {
         return Some("ekran kartında boş arka plan");
     }
     if scene.polygons.iter().any(|polygon| is_equal(polygon) && !is_mark(polygon, scene)) {
         return Some("ekran kartında eşit derinlik");
     }
-    if io.rules.control >> 3 & 1 == 0 && any(raster::is_translucent) {
+    if rules.control >> 3 & 1 == 0 && any(raster::is_translucent) {
         return Some("ekran kartında karıştırmasız saydamlık");
     }
     None
@@ -221,7 +250,12 @@ pub fn missing(io : &Io, scene : &Scene) -> Option<&'static str> {
 /// The way to the graphics cards. On Windows not Vulkan: with it the driver of
 /// NVIDIA needs minutes to prepare the shader of the small picture.
 pub fn instance() -> Instance {
-    let backends = if cfg!(windows) { Backends::DX12 } else { Backends::all() };
+    let backends = match () {
+        () if cfg!(windows) => Backends::DX12,
+        // A window belongs to one of them there, so it cannot be tried with both
+        () if cfg!(target_os = "android") => Backends::VULKAN,
+        () => Backends::all(),
+    };
     Instance::new(InstanceDescriptor { backends, ..InstanceDescriptor::new_without_display_handle() })
 }
 
@@ -236,41 +270,51 @@ pub fn open(instance : &Instance, surface : Option<&Surface>) -> Result<(Adapter
     };
     let adapter = pollster::block_on(instance.request_adapter(&options)).map_err(|e| e.to_string())?;
     let (device, queue) =
-        pollster::block_on(adapter.request_device(&DeviceDescriptor::default())).map_err(|e| e.to_string())?;
+        pollster::block_on(adapter.request_device(&DeviceDescriptor { required_features : adapter.features() & Features::TIMESTAMP_QUERY, ..Default::default() })).map_err(|e| e.to_string())?;
     Ok((adapter, device, queue))
 }
 
 impl Painter {
-    pub fn new(device : Device, queue : Queue, shared : Arc<Mutex<Large>>) -> Painter {
+    /// `draws_small` is false if `raster` draws the small pictures. Phones are
+    /// faster like that: the game needs the picture at once, but their graphics
+    /// cards are still busy with the window then.
+    pub fn new(device : Device, queue : Queue, shared : Arc<Mutex<Large>>, draws_small : bool) -> Painter {
         let layout = layout(&device);
         let shader = shader(&device, concat!(include_str!("edges.wgsl"), include_str!("gpu.wgsl")));
         // Preparing a shader takes seconds, so all of them are done at once
         let [small, large] = std::thread::scope(|threads| {
-            let pipelines = [false, true].map(|large| {
+            let pipelines = [(false, draws_small), (true, true)].map(|(large, is_needed)| {
                 let (device, layout, shader) = (&device, &layout, &shader);
-                KINDS.map(|kind| threads.spawn(move || pipeline(device, layout, shader, kind, large)))
+                is_needed.then(|| KINDS.map(|kind| threads.spawn(move || pipeline(device, layout, shader, kind, large))))
             });
             // Only a bug in the shader makes it panic, and then the game cannot go on
-            pipelines.map(|pipelines| pipelines.map(|thread| thread.join().unwrap()))
+            pipelines.map(|pipelines| pipelines.map(|pipelines| pipelines.map(|thread| thread.join().unwrap())))
         });
         Painter {
-            small : Drawing { pipelines : small, corners : 4, white : 1.0 },
-            large : Drawing { pipelines : large, corners : MOST_CORNERS, white : 63.0 },
+            small : small.map(|pipelines| Drawing { pipelines, corners : 4, white : 1.0 }),
+            large : Drawing { pipelines : large.unwrap(), corners : MOST_CORNERS, white : 63.0 },
             colors : target(&device, COLORS, 1, 1, 1, TextureUsages::COPY_SRC),
             depths : target(&device, DEPTHS, 1, 1, 1, TextureUsages::empty()),
             large_targets : None,
             shared,
-            pace : Pace::default(),
+            // Who cannot do the small pictures begins with little work and gets more
+            pace : Pace { step : if draws_small { 0 } else { STEPS.len() - 1 }, ..Pace::default() },
             settings : buffer(&device, 32, BufferUsages::UNIFORM),
             memory : buffer(&device, MEMORY_SIZE, BufferUsages::STORAGE),
             lists : [0; 2].map(|_| buffer(&device, 0x1_0000, BufferUsages::STORAGE)),
             picture : buffer(&device, WIDTH * HEIGHT * COLOR_SIZE, BufferUsages::MAP_READ),
             submission : None,
+            clock : Clock::new(&device, &queue),
             bytes : vec![0; MEMORY_SIZE],
+            sent : vec![0; MEMORY_SIZE],
             layout,
             device,
             queue,
         }
+    }
+
+    pub fn draws_small(&self) -> bool {
+        self.small.is_some()
     }
 
     /// The letters for the window. None if it does not need them: they are also
@@ -282,16 +326,36 @@ impl Painter {
 
     /// Begins to draw the same as `raster::draw`, if nothing is `missing`. The
     /// large picture gets a number in `origins`.
-    pub fn start(&mut self, io : &Io, vram : &Vram, scene : &Scene, origins : &mut Origins) {
+    pub fn start(&mut self, rules : &Rules, vram : &Vram, scene : &Scene, origins : &mut Origins) {
+        // Its distances would need a different depth for each pixel
+        let has_large = !scene.depth_is_w && !is_flat(scene);
+        if !self.draws_small() && has_large {
+            let window = self.shared.lock().unwrap().window_time;
+            self.pace.worked(window.zip(self.clock.time()).map(|(window, own)| window + own));
+        }
+        self.spare();
+        if !self.draws_small() && !has_large {
+            return;
+        }
         let mut lists = Lists::default();
         let (solid, translucent) = raster::in_order(scene);
         solid.into_iter().for_each(|polygon| lists.add(polygon, false));
         translucent.into_iter().for_each(|polygon| lists.add(polygon, true));
-        self.load(io, vram, scene, &lists);
+        self.load(rules, vram, scene, &lists);
 
+        if let Some(small) = &self.small {
+            self.submission = Some(self.draw_small(rules, &lists.steps, small));
+        }
+        if has_large {
+            self.draw_large(rules, &lists.steps, origins);
+        }
+    }
+
+    /// The picture that the game gets.
+    fn draw_small(&self, rules : &Rules, steps : &[(Kind, u32, u32)], small : &Drawing) -> SubmissionIndex {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let [colors, depths] = [&self.colors, &self.depths].map(|texture| texture.create_view(&Default::default()));
-        self.paint(io, &mut encoder, &lists.steps, &self.small, [&colors, &depths], None);
+        self.paint(rules, &mut encoder, steps, small, [&colors, &depths], None);
         let target = TexelCopyBufferInfo {
             buffer : &self.picture,
             layout : TexelCopyBufferLayout {
@@ -301,14 +365,18 @@ impl Painter {
             },
         };
         encoder.copy_texture_to_buffer(self.colors.as_image_copy(), target, self.colors.size());
-        self.submission = Some(self.queue.submit([encoder.finish()]));
-        // Its distances would need a different depth for each pixel
-        if !scene.depth_is_w && !is_flat(scene) {
-            self.draw_large(io, &lists.steps, origins);
-        }
+        self.queue.submit([encoder.finish()])
     }
 
-    fn draw_large(&mut self, io : &Io, steps : &[(Kind, u32, u32)], origins : &mut Origins) {
+    /// Tells the window what the graphics card does not have to do.
+    fn spare(&self) {
+        let mut shared = self.shared.lock().unwrap();
+        let (scale, step) = STEPS[self.pace.step];
+        shared.spared = if step < shared.least { shared.least } else { step };
+        shared.largest = scale;
+    }
+
+    fn draw_large(&mut self, rules : &Rules, steps : &[(Kind, u32, u32)], origins : &mut Origins) {
         let mut shared = self.shared.lock().unwrap();
         let scale = shared.scale.min(STEPS[self.pace.step].0);
         if scale == 0 {
@@ -334,31 +402,33 @@ impl Painter {
             ..Default::default()
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.paint(io, &mut encoder, steps, &self.large, [&colors, &depths], Some(&picture));
+        self.paint(rules, &mut encoder, steps, &self.large, [&colors, &depths], Some(&picture));
+        self.clock.stop(&mut encoder);
         self.queue.submit([encoder.finish()]);
+        self.clock.read();
     }
 
     /// Sends everything that the shader reads.
-    fn load(&mut self, io : &Io, vram : &Vram, scene : &Scene, lists : &Lists) {
-        let control = io.rules.control as u32;
-        let mixing = {
-            let mut shared = self.shared.lock().unwrap();
-            shared.spared = STEPS[self.pace.step].1;
-            shared.mixing()
-        };
+    fn load(&mut self, rules : &Rules, vram : &Vram, scene : &Scene, lists : &Lists) {
+        let control = rules.control as u32;
+        let mixing = self.shared.lock().unwrap().mixing();
         let settings = [
             (WIDTH as f32).to_bits(),
             (HEIGHT as f32).to_bits(),
             scene.depth_is_w as u32,
             control & 1,
-            raster::smallest_alpha(io) as u32,
+            raster::smallest_alpha(rules) as u32,
             mixing,
         ];
         self.queue.write_buffer(&self.settings, 0, &bytes(&settings));
         let (textures, palettes) = self.bytes.split_at_mut(TEXTURE_SIZE);
         vram.copy(Area::Texture, textures);
         vram.copy(Area::TexturePalette, palettes);
-        self.queue.write_buffer(&self.memory, 0, &self.bytes);
+        // Most scenes use the same textures as the one before
+        for part in changed(&self.sent, &self.bytes) {
+            self.queue.write_buffer(&self.memory, part.start as u64, &self.bytes[part.clone()]);
+            self.sent[part.clone()].copy_from_slice(&self.bytes[part]);
+        }
         for (buffer, list) in self.lists.iter_mut().zip([&lists.polygons, &lists.corners]) {
             let list = bytes(list);
             if list.len() as u64 > buffer.size() {
@@ -371,14 +441,14 @@ impl Painter {
     /// Draws into `colors`, and from there with smooth edges into `smooth`.
     fn paint(
         &self,
-        io : &Io,
+        rules : &Rules,
         encoder : &mut CommandEncoder,
         steps : &[(Kind, u32, u32)],
         drawing : &Drawing,
         [colors, depths] : [&TextureView; 2],
         smooth : Option<&TextureView>,
     ) {
-        let empty = raster::background(io);
+        let empty = raster::background(rules);
         let part = (empty.alpha + 1) as f64 / 32.0;
         let [r, g, b] = empty.color.map(|value| value as f64 / drawing.white);
         let buffers = [&self.settings, &self.lists[0], &self.lists[1], &self.memory];
@@ -403,6 +473,7 @@ impl Painter {
                 depth_ops : Some(Operations { load : LoadOp::Clear(empty.depth as f32 / 0xFF_FFFF as f32), store : StoreOp::Discard }),
                 stencil_ops : Some(Operations { load : LoadOp::Clear(0), store : StoreOp::Discard }),
             }),
+            timestamp_writes : smooth.and_then(|_| self.clock.writes()),
             ..Default::default()
         });
         pass.set_bind_group(0, &bindings, &[]);
@@ -418,8 +489,9 @@ impl Painter {
         }
     }
 
-    /// Waits for the small picture. The large one may still be drawn.
-    pub fn finish(&mut self) -> Result<Vec<Pixel>, String> {
+    /// Waits for the small picture and puts it into `pixels`. The large one may
+    /// still be drawn.
+    pub fn finish(&mut self, pixels : &mut Vec<Pixel>) -> Result<(), String> {
         let lost = "ekran kartı resmi vermedi";
         let start = Instant::now();
         let (tell, answer) = std::sync::mpsc::channel();
@@ -429,12 +501,13 @@ impl Painter {
         self.device.poll(PollType::Wait { submission_index : self.submission.take(), timeout : None }).map_err(|e| e.to_string())?;
         answer.recv().map_err(|_| lost)?.map_err(|e| e.to_string())?;
         self.pace.waited(start.elapsed());
-        let pixels = {
+        {
             let picture = self.picture.get_mapped_range(..).map_err(|e| e.to_string())?;
-            picture.as_chunks::<COLOR_SIZE>().0.iter().map(pixel).collect()
-        };
+            pixels.clear();
+            pixels.extend(picture.as_chunks::<COLOR_SIZE>().0.iter().map(pixel));
+        }
         self.picture.unmap();
-        Ok(pixels)
+        Ok(())
     }
 }
 fn is_equal(polygon : &Polygon) -> bool {
@@ -544,21 +617,36 @@ impl Lists {
     }
 }
 
+/// Where the two differ, in whole parts; neighbours are put together.
+fn changed(old : &[u8], new : &[u8]) -> Vec<Range<usize>> {
+    let mut found : Vec<Range<usize>> = Vec::new();
+    for (n, (old, new)) in old.chunks(PART).zip(new.chunks(PART)).enumerate() {
+        let start = n * PART;
+        match found.last_mut() {
+            _ if old == new => {}
+            Some(last) if last.end == start => last.end += new.len(),
+            _ => found.push(start..start + new.len()),
+        }
+    }
+    found
+}
+
 fn bytes(values : &[u32]) -> Vec<u8> {
     values.iter().flat_map(|value| value.to_le_bytes()).collect()
 }
 
 /// A finished pixel, from four half floats.
 fn pixel(bytes : &[u8; COLOR_SIZE]) -> Pixel {
-    let [r, g, b, part] = std::array::from_fn(|n| half(u16::from_le_bytes([bytes[n * 2], bytes[n * 2 + 1]])));
-    Pixel { color : [r, g, b].map(|value| value as u32), alpha : (part * 32.0) as u32 - 1 }
+    let [r, g, b, part] = std::array::from_fn(|n| u16::from_le_bytes([bytes[n * 2], bytes[n * 2 + 1]]));
+    Pixel { color : [r, g, b].map(|value| whole(value, 0)), alpha : whole(part, 5) - 1 }
 }
 
-/// Only for positive numbers. They have 5 bits for the exponent and 10 for
-/// the digits after a hidden first one.
-fn half(bits : u16) -> f32 {
-    let (exponent, digits) = (bits >> 10 & 0x1F, bits as u32 & 0x3FF);
-    if exponent == 0 { 0.0 } else { f32::from_bits((exponent as u32 + 112) << 23 | digits << 13) }
+/// A half float times two to the power of `up`, rounded down. Only for positive
+/// numbers below 2048. They have 5 bits for the exponent and 10 for the digits
+/// after a hidden first one.
+fn whole(bits : u16, up : u32) -> u32 {
+    let exponent = (bits as u32 >> 10) + up;
+    if exponent < 15 { 0 } else { (0x400 | bits as u32 & 0x3FF) >> (25 - exponent) }
 }
 
 /// A shader from its text.
@@ -659,7 +747,7 @@ pub mod tests {
     pub fn painter() -> MutexGuard<'static, Option<Painter>> {
         static PAINTER : LazyLock<Mutex<Option<Painter>>> = LazyLock::new(|| {
             let card = open(&instance(), None).inspect_err(|e| eprintln!("ekran kartı yok, atlandı: {e}")).ok();
-            Mutex::new(card.map(|(_, device, queue)| Painter::new(device, queue, Default::default())))
+            Mutex::new(card.map(|(_, device, queue)| Painter::new(device, queue, Default::default(), true)))
         });
         PAINTER.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -670,8 +758,10 @@ pub mod tests {
         }
 
         pub fn draw(&mut self, mem : &Memory, scene : &Scene, origins : &mut Origins) -> Vec<Pixel> {
-            self.start(&mem.io, &mem.vram, scene, origins);
-            self.finish().unwrap()
+            self.start(&mem.io.rules, &mem.vram, scene, origins);
+            let mut pixels = Vec::new();
+            self.finish(&mut pixels).unwrap();
+            pixels
         }
     }
 
@@ -798,11 +888,11 @@ pub mod tests {
         };
         let scene = |polygons| Scene { polygons, ..Scene::default() };
         let marked = scene(vec![square(70, 5000, 31 << 16), slanted(31 << 16), slanted(MARK)]);
-        assert!(missing(&mem.io, &scene(vec![slanted(MARK)])).is_some());
-        assert!(missing(&mem.io, &marked).is_none());
-        let wanted = raster::draw(&mem.io, &mem.vram, &marked);
+        assert!(missing(&mem.io.rules, &scene(vec![slanted(MARK)])).is_some());
+        assert!(missing(&mem.io.rules, &marked).is_none());
+        let wanted = raster::draw(&mem.io.rules, &mem.vram, &marked);
         let (small, large) = both_pictures(painter, SCALE, false, &mem, &marked);
-        let plain = raster::draw(&mem.io, &mem.vram, &scene(vec![square(70, 5000, 31 << 16), slanted(31 << 16)]));
+        let plain = raster::draw(&mem.io.rules, &mem.vram, &scene(vec![square(70, 5000, 31 << 16), slanted(31 << 16)]));
         assert!(wanted.iter().zip(&plain).filter(|(a, b)| a.color != b.color).count() > 2000);
         for (at, pixel) in wanted.iter().enumerate() {
             assert!((0..3).all(|n| pixel.color[n].abs_diff(small[at].color[n]) <= 1), "{at}");
@@ -828,6 +918,20 @@ pub mod tests {
         assert_eq!([watch(0, GOOD - WATCHED), watch(0, WATCHED)], [1, 0]);
         assert_eq!([watch(WATCHED, WATCHED), watch(0, GOOD), watch(0, GOOD)], [1, 1, 0]);
         assert_eq!(watch(WATCHED, 9 * WATCHED), STEPS.len() - 1);
+    }
+
+    /// If the processor draws the small pictures, only a graphics card that has much
+    /// time left gets more work, and one that cannot say so never does.
+    #[test]
+    fn work_by_the_clock() {
+        let last = STEPS.len() - 1;
+        let step = |time : Option<Duration>| {
+            let mut pace = Pace { step : last - 1, ..Pace::default() };
+            (0..GOOD).for_each(|_| pace.worked(time));
+            pace.step
+        };
+        let times = [Some(SHORT_WORK / 2), Some((SHORT_WORK + LONG_WORK) / 2), Some(2 * LONG_WORK), None];
+        assert_eq!(times.map(step), [last - 2, last - 1, last, last - 1]);
     }
 
     /// A slanted line in a texture is closer to a straight one than with a mix
@@ -929,10 +1033,23 @@ pub mod tests {
         target.get_mapped_range(..).unwrap().as_chunks::<4>().0.to_vec()
     }
 
-    /// Half floats: 1, 63, 1/32 and 0.
+    /// Only the parts of the memory that changed are sent, neighbours in one go.
+    #[test]
+    fn only_changes_are_sent() {
+        let old = vec![0; 5 * PART];
+        let mut new = old.clone();
+        assert!(changed(&old, &new).is_empty());
+        for at in [PART, 3 * PART - 1, 5 * PART - 1] {
+            new[at] = 1;
+        }
+        assert_eq!(changed(&old, &new), [PART..3 * PART, 4 * PART..5 * PART]);
+    }
+
+    /// Half floats: 1, 63 and 0; 1/32 and 1 times 32.
     #[test]
     fn half_floats() {
-        assert_eq!([0x3C00, 0x53E0, 0x2800, 0].map(half), [1.0, 63.0, 1.0 / 32.0, 0.0]);
+        assert_eq!([0x3C00, 0x53E0, 0].map(|bits| whole(bits, 0)), [1, 63, 0]);
+        assert_eq!([0x2800, 0x3C00, 0].map(|bits| whole(bits, 5)), [1, 32, 0]);
     }
 
     /// Any scene looks like the one of `raster`: all kinds of textures,
@@ -989,7 +1106,7 @@ pub mod tests {
                 Polygon { corners, thin : level || random(8) == 0, attributes, texture, palette : random(0x800) }
             });
             let scene = Scene { polygons : polygons.collect(), manual_order : random(2) == 0, depth_is_w : random(4) == 0 };
-            let wanted = raster::draw(&mem.io, &mem.vram, &scene);
+            let wanted = raster::draw(&mem.io.rules, &mem.vram, &scene);
             let found = painter.draw(&mem, &scene, &mut Origins::default());
             for (a, b) in wanted.iter().zip(&found) {
                 let colors = a.color.iter().zip(b.color).map(|(a, b)| a.abs_diff(b));

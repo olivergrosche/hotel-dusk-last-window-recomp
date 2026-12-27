@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the saved game goes into the backup of the player's account, and never
+     the ROM. For Android 11 and older. -->
+<full-backup-content>
+    <include domain="file" path="game.sav" />
+</full-backup-content>

@@ -61,6 +61,9 @@ const GXFIFO_INTERRUPT : u32 = 21;
 const IPCFIFORECV : u32 = BASE + 0x10_0000;
 const CARD_DATA : u32 = BASE + 0x10_0010;
 
+/// Bytes at the start of each 2D engine that its pictures depend on, and more.
+pub const ENGINE_REGISTERS : usize = 0x70;
+
 const LINES : u16 = 263;
 const VBLANK_START : u16 = 192;
 
@@ -132,6 +135,11 @@ impl Io {
     pub fn get(&self, addr : u32) -> u16 {
         let at = (addr - BASE) as usize;
         u16::from_le_bytes([self.registers[at], self.registers[at + 1]])
+    }
+
+    /// The registers of a 2D engine, which begin at this offset.
+    pub fn engine(&self, offset : u32) -> [u8; ENGINE_REGISTERS] {
+        std::array::from_fn(|at| self.registers[offset as usize + at])
     }
 
     fn set(&mut self, addr : u32, value : u16) {

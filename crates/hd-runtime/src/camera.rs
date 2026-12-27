@@ -11,7 +11,7 @@ use crate::{Cpu, Memory};
 #[unsafe(no_mangle)]
 unsafe extern "C" fn camera_placed(cpu : *mut Cpu, mem : *const Memory) {
     let (cpu, mem) = unsafe { (&mut *cpu, &*mem) };
-    if mem.video.painter.is_some() {
+    if mem.video.studio.has_painter() {
         cpu.r[1] = 0;
     }
 }
@@ -32,9 +32,9 @@ mod tests {
         // Borrowed from the other tests, which wait as long
         let mut painter = gpu::tests::painter();
         let has_card = painter.is_some();
-        std::mem::swap(&mut mem.video.painter, &mut *painter);
+        mem.video.studio.set_painter(painter.take());
         unsafe { camera_placed(&mut cpu, &mem) };
-        std::mem::swap(&mut mem.video.painter, &mut *painter);
+        *painter = mem.video.studio.take_painter();
         assert_eq!(cpu.r[1], if has_card { 0 } else { 1 });
     }
 }

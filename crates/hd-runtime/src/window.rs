@@ -6,24 +6,24 @@
 //! the left page and the touch screen the right one.
 
 use crate::controls::{Action, HINGE, Settings, THIN_GAP};
+use crate::buttons::{self, Button, HAS_BUTTONS};
 use crate::menu::Menu;
-use crate::pad;
+use crate::pad::{self, Button as Pad};
 use crate::screen::{Place, Screen};
 use crate::speaker::Control;
-use gilrs::Button as Pad;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
 use hd_runtime::{language, say};
-use hd_runtime::video::{FAST, HEIGHT, Input, Output, Pen, Screens, Shown, WIDTH};
+use hd_runtime::video::{FAST, HEIGHT, Input, Output, Pen, Player, Screens, Shown, WIDTH};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{MouseButton, TouchPhase, WindowEvent};
+use winit::event::{DeviceId, MouseButton, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
@@ -58,11 +58,37 @@ fn book_size(gap : u8) -> (u32, u32) {
     (book_width(gap) as u32, BOOK_HEIGHT as u32)
 }
 
+/// So many rows and columns are turned at once: going along a whole column
+/// would be slow, because each of its pixels is far from the last one in memory.
+const BLOCK : usize = 16;
+
 /// Both screens as the two pages of a book.
 fn book(screens : &Screens, gap : u8) -> Vec<Shown> {
+    let mut picture = Vec::new();
+    turn(screens, gap, &mut picture);
+    picture
+}
+
+/// The same into a picture that is there already, which saves the time to get
+/// new memory.
+fn turn(screens : &Screens, gap : u8, picture : &mut Vec<Shown>) {
+    let width = book_width(gap);
+    if picture.len() != width * BOOK_HEIGHT {
+        picture.clear();
+    }
     let between = Shown { color : if gap <= THIN_GAP { LINE_COLOR } else { 0 }, ..Shown::default() };
-    let pixels = (0..BOOK_HEIGHT).flat_map(|y| (0..book_width(gap)).map(move |x| console_pixel(x, y, gap)));
-    pixels.map(|pixel| pixel.map_or(between, |(screen, x, y)| screens[screen][y * WIDTH + x])).collect()
+    picture.resize(width * BOOK_HEIGHT, between);
+    for (screen, pixels) in screens.iter().enumerate() {
+        let left = screen * (PAGE_WIDTH + gap as usize);
+        for (top, start) in (0..BOOK_HEIGHT).step_by(BLOCK).flat_map(|top| (0..PAGE_WIDTH).step_by(BLOCK).map(move |start| (top, start))) {
+            for y in top..top + BLOCK {
+                let row = &mut picture[y * width + left + start..][..BLOCK];
+                // As `console_pixel` says
+                let column = pixels[start * WIDTH + WIDTH - 1 - y..].iter().step_by(WIDTH);
+                row.iter_mut().zip(column).for_each(|(turned, pixel)| *turned = *pixel);
+            }
+        }
+    }
 }
 
 /// What the pen does if the mouse button is pressed at this place.
@@ -108,6 +134,8 @@ const PEN_SPEED : f32 = 260.0;
 struct Shared {
     /// A finished picture that is not in the window yet.
     screens : Option<Screens>,
+    /// An old one, whose memory can be used again.
+    spare : Option<Screens>,
     input : Input,
     /// The game stands still.
     paused : bool,
@@ -122,7 +150,32 @@ enum Event {
     Picture,
     /// The player did something with the gamepad.
     Pad(pad::State),
+    /// A finger on the screen of a phone.
+    Touch(Touch),
+    /// The button "back" of a phone.
+    Back,
     Ended,
+}
+
+/// Where the functions below send what they get.
+static WINDOW : OnceLock<EventLoopProxy<Event>> = OnceLock::new();
+
+/// Tells the window about a finger that Android has seen.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn touch(id : u64, phase : TouchPhase, (x, y) : (f32, f32)) {
+    let touch = Touch { device_id : DeviceId::dummy(), phase, location : PhysicalPosition::new(x, y).cast(), force : None, id };
+    WINDOW.get().into_iter().for_each(|window| _ = window.send_event(Event::Touch(touch)));
+}
+
+/// Tells the window about a new picture. Only now, because the graphics card
+/// does one thing after the other: the game would have to wait for the window.
+pub fn scene_started() {
+    WINDOW.get().into_iter().for_each(|window| _ = window.send_event(Event::Picture));
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn back() {
+    WINDOW.get().into_iter().for_each(|window| _ = window.send_event(Event::Back));
 }
 
 /// Tells the window that the game has ended, also if it ends with a panic.
@@ -134,8 +187,8 @@ impl Drop for End {
     }
 }
 
-/// Opens the window and runs `game` with the output for its pictures and the
-/// painter for its 3D scenes. Ends the program when the window is closed. The
+/// Opens the window and runs `game` with the output for its pictures, what the
+/// player does and the painter for its 3D scenes. Ends the program when the window is closed. The
 /// settings of the player are in the file `path`; the speakers follow `control`,
 /// and the menu presses `skip` and shows the `log`.
 pub fn run(
@@ -143,20 +196,27 @@ pub fn run(
     control : Arc<Control>,
     skip : Arc<SkipButton>,
     log : Log,
-    game : impl FnOnce(Output, Painter) -> Result<(), String> + Send + 'static,
+    game : impl FnOnce(Output, Player, Painter) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
-    let events = EventLoop::with_user_event().build().map_err(|e| e.to_string())?;
-    let shared = Link::new((Mutex::new(Shared { screens : None, input : Input::default(), paused : false }), Condvar::new()));
+    let mut events = EventLoop::with_user_event();
+    #[cfg(target_os = "android")]
+    winit::platform::android::EventLoopBuilderExtAndroid::with_android_app(&mut events, crate::android::app());
+    let events = events.build().map_err(|e| e.to_string())?;
+    let _ = WINDOW.set(events.create_proxy());
+    let shared = Link::new((Mutex::new(Shared { screens : None, spare : None, input : Input::default(), paused : false }), Condvar::new()));
     let (proxy, end) = (events.create_proxy(), End(events.create_proxy()));
     let output = output(shared.clone(), move || {
         let _ = proxy.send_event(Event::Picture);
     });
+    let player = player(shared.clone());
     let pads = events.create_proxy();
     pad::watch(move |state| pads.send_event(Event::Pad(state)).is_ok());
     let start = move |painter| {
         std::thread::spawn(move || {
             let _end = end;
-            game(output, painter)
+            #[cfg(target_os = "android")]
+            crate::android::hurry();
+            game(output, player, painter)
         })
     };
 
@@ -175,8 +235,10 @@ pub fn run(
         game : None,
         open : None,
         screens : None,
+        picture : Vec::new(),
         mouse : None,
         fingers : Vec::new(),
+        pushed : Vec::new(),
         keys : Vec::new(),
         pads : Vec::new(),
         stale : Vec::new(),
@@ -209,10 +271,14 @@ struct Book {
     open : Option<(Arc<Window>, Screen, Menu)>,
     /// The last picture, for when the gap changes while the game stands still.
     screens : Option<Screens>,
+    /// The two pages of it.
+    picture : Vec<Shown>,
     /// In pixels of the window.
     mouse : Option<PhysicalPosition<f64>>,
     /// Where they press, in pixels of the window.
     fingers : Vec<(Finger, PhysicalPosition<f64>)>,
+    /// The fingers that hold a button on the screen. They are not pens.
+    pushed : Vec<(u64, Button)>,
     /// The keys that are held.
     keys : Vec<KeyCode>,
     /// The same for the gamepad.
@@ -227,8 +293,17 @@ struct Book {
 }
 
 impl ApplicationHandler<Event> for Book {
-    /// Comes once, when the program may open windows.
+    /// Comes when the program may open windows: once on a PC, and on a phone
+    /// whenever the player comes back.
     fn resumed(&mut self, events : &ActiveEventLoop) {
+        if let Some((window, screen, _)) = &mut self.open {
+            if let Err(error) = screen.attach(window.clone()) {
+                self.result = Err(error);
+                events.exit();
+            }
+            self.rest(false);
+            return;
+        }
         match open(events, self.settings.gap) {
             Ok((window, screen, painter)) => {
                 apply(&self.settings, &window, &screen, &self.control);
@@ -242,6 +317,12 @@ impl ApplicationHandler<Event> for Book {
                 events.exit();
             }
         }
+    }
+
+    /// Only phones say so: there is no window anymore until `resumed`.
+    fn suspended(&mut self, _ : &ActiveEventLoop) {
+        self.open.iter_mut().for_each(|(_, screen, _)| screen.detach());
+        self.rest(true);
     }
 
     fn user_event(&mut self, events : &ActiveEventLoop, event : Event) {
@@ -258,6 +339,16 @@ impl ApplicationHandler<Event> for Book {
                 self.pad(if has_focus { state.held } else { Vec::new() });
                 self.settle(was_open, old);
                 self.quit(events);
+            }
+            Event::Touch(touch) => {
+                let Some((window, ..)) = &self.open else { return };
+                self.window_event(events, window.id(), WindowEvent::Touch(touch));
+            }
+            Event::Back => {
+                let Some((.., menu)) = &mut self.open else { return };
+                let (was_open, old) = (menu.is_open, self.settings.clone());
+                menu.set_open(!was_open);
+                self.settle(was_open, old);
             }
             Event::Ended => {
                 self.ended = true;
@@ -281,14 +372,22 @@ impl ApplicationHandler<Event> for Book {
                 // Turning the pages takes a while; the game does not wait for it
                 let screens = self.shared.0.lock().unwrap().screens.take();
                 if let Some(screens) = screens {
-                    screen.load(&book(&screens, self.settings.gap));
-                    self.screens = Some(screens);
+                    turn(&screens, self.settings.gap, &mut self.picture);
+                    screen.load(&self.picture);
+                    if let Some(old) = self.screens.replace(screens) {
+                        self.shared.0.lock().unwrap().spare = Some(old);
+                    }
                     self.is_dark = false;
                 }
                 let drawing = match menu.is_open {
                     true => Some(menu.draw(window, &mut self.settings)),
                     false if self.is_dark => Some(menu.note(window, &say!("Oyun hazırlanıyor...", "Getting the game ready..."))),
-                    false => menu.hint(window),
+                    false if HAS_BUTTONS => {
+                        let size = window.inner_size();
+                        let pushed : Vec<_> = self.pushed.iter().map(|(_, button)| *button).collect();
+                        Some(menu.buttons(window, &buttons::spots((size.width, size.height), screen.place()), &pushed))
+                    }
+                    false => menu.hint(window)
                 };
                 if let Err(error) = screen.show(drawing) {
                     self.result = Err(error);
@@ -314,6 +413,20 @@ impl ApplicationHandler<Event> for Book {
             }
             WindowEvent::Touch(touch) => {
                 let down = matches!(touch.phase, TouchPhase::Started | TouchPhase::Moved);
+                if HAS_BUTTONS && !was_open && touch.phase == TouchPhase::Started {
+                    let size = window.inner_size();
+                    let spots = buttons::spots((size.width, size.height), screen.place());
+                    match buttons::at(&spots, touch.location.cast::<f32>().into()) {
+                        Some(Button::Menu) => menu.set_open(true),
+                        Some(Button::Log) => menu.toggle_log(),
+                        Some(button) => self.pushed.push((touch.id, button)),
+                        None => {}
+                    }
+                }
+                if !down {
+                    self.pushed.retain(|(id, _)| *id != touch.id);
+                }
+                let down = down && !self.pushed.iter().any(|(id, _)| *id == touch.id);
                 press(&mut self.fingers, Finger::Touch(touch.id), down.then_some(touch.location));
             }
             WindowEvent::KeyboardInput { event : key, .. } => {
@@ -343,6 +456,18 @@ impl ApplicationHandler<Event> for Book {
 }
 
 impl Book {
+    /// The game stands still while nobody can see it, and so does the sound.
+    fn rest(&mut self, rests : bool) {
+        self.pushed.clear();
+        self.fingers.clear();
+        let is_open = self.open.as_ref().is_some_and(|(.., menu)| menu.is_open);
+        self.shared.0.lock().unwrap().paused = rests || is_open;
+        self.shared.1.notify_one();
+        if !rests {
+            self.open.iter().for_each(|(window, ..)| window.request_redraw());
+        }
+    }
+
     /// Moves the mouse like the stick of the gamepad says, inside of the window.
     fn steer(&mut self, motion : [f32; 2]) {
         let Some((window, screen, _)) = &self.open else { return };
@@ -395,11 +520,16 @@ impl Book {
         }
         if self.settings.gap != old.gap {
             screen.resize_picture(book_size(self.settings.gap));
-            self.screens.iter().for_each(|screens| screen.load(&book(screens, self.settings.gap)));
+        }
+        if self.settings != old && let Some(screens) = &self.screens {
+            // The window may need other parts of it now
+            turn(screens, self.settings.gap, &mut self.picture);
+            screen.load(&self.picture);
         }
         // Nothing that was pressed for the menu may reach the game
         if menu.is_open || was_open {
             self.fingers.clear();
+            self.pushed.clear();
             self.keys.clear();
             self.stale.clone_from(&self.pads);
         }
@@ -407,7 +537,8 @@ impl Book {
             window.request_redraw();
         }
         let pads : Vec<Pad> = self.pads.iter().copied().filter(|pad| !self.stale.contains(pad)).collect();
-        let held = held(&self.settings, &self.keys, &pads);
+        let mut held = held(&self.settings, &self.keys, &pads);
+        held.extend(self.pushed.iter().filter_map(|(_, button)| button.action()));
         self.mouse.into_iter().for_each(|mouse| follow(&mut self.fingers, &held, mouse));
         let place = screen.place();
         let pen = middle(self.fingers.iter().filter_map(|(_, at)| {
@@ -491,6 +622,13 @@ fn press(fingers : &mut Vec<(Finger, PhysicalPosition<f64>)>, finger : Finger, a
 /// it. The pages are `gap` pixels apart.
 fn open(events : &ActiveEventLoop, gap : u8) -> Result<(Arc<Window>, Screen, Painter), String> {
     let (book, widest) = (book_size(gap), book_size(HINGE));
+    if cfg!(target_os = "android") {
+        // The app has one window, as large as the screen
+        let window = Arc::new(events.create_window(Window::default_attributes()).map_err(|e| e.to_string())?);
+        let (mut screen, painter) = Screen::new(window.clone(), book)?;
+        screen.show(None)?;
+        return Ok((window, screen, painter));
+    }
     let monitor = events.primary_monitor().or_else(|| events.available_monitors().next()).ok_or("monitör yok")?;
     let room = monitor.size();
     let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5)).scale.max(1.0);
@@ -519,24 +657,45 @@ fn in_book(at : PhysicalPosition<f64>, place : Place) -> (f32, f32) {
     ((at.x as f32 - place.left) / place.scale, (at.y as f32 - place.top) / place.scale)
 }
 
-/// Hands pictures to the window, and holds the game back to the speed of the
-/// console, or completely while the menu is open. `tell` lets the window know
-/// about a new picture.
-fn output(shared : Link, tell : impl Fn() + Send + 'static) -> Output {
+/// Holds the game back to the speed of the console, or completely while the menu
+/// is open, and says what the player does.
+fn player(shared : Link) -> Player {
     let mut next = Instant::now();
-    Box::new(move |screens| {
+    Box::new(move || {
         let is_fast = shared.0.lock().unwrap().input.fast;
         next += if is_fast { FRAME_TIME / FAST } else { FRAME_TIME };
         let now = Instant::now();
+        let late = now > next + FRAME_TIME;
         if now > next + MAX_LATE {
             next = now;
         }
         std::thread::sleep(next.saturating_duration_since(now));
-        let screens = screens.clone();
         let (shared, wake) = &*shared;
-        shared.lock().unwrap().screens = Some(screens);
-        tell();
-        wake.wait_while(shared.lock().unwrap(), |shared| shared.paused).unwrap().input
+        Input { late, ..wake.wait_while(shared.lock().unwrap(), |shared| shared.paused).unwrap().input }
+    })
+}
+
+/// Hands pictures to the window. While the menu is open the game stands still,
+/// and nothing but `tell` lets the window know about the last one.
+fn output(shared : Link, tell : impl Fn() + Send + 'static) -> Output {
+    Box::new(move |screens| {
+        // Perhaps the window has not even seen the last one
+        let spare = {
+            let mut shared = shared.0.lock().unwrap();
+            shared.screens.take().or_else(|| shared.spare.take())
+        };
+        let screens = match spare {
+            Some(mut old) => {
+                old.clone_from(screens);
+                old
+            }
+            None => screens.clone(),
+        };
+        let mut shared = shared.0.lock().unwrap();
+        shared.screens = Some(screens);
+        if shared.paused {
+            tell();
+        }
     })
 }
 
@@ -548,7 +707,6 @@ pub fn save_picture(path : String, frame : u32) -> Output {
         if count == frame && let Err(error) = std::fs::write(&path, bmp(&book(screens, THIN_GAP))) {
             eprintln!("{path} yazılamadı: {error}");
         }
-        Input::default()
     })
 }
 
@@ -638,7 +796,7 @@ mod tests {
     }
 
     fn link(input : Input, paused : bool) -> Link {
-        Link::new((Mutex::new(Shared { screens : None, input, paused }), Condvar::new()))
+        Link::new((Mutex::new(Shared { screens : None, spare : None, input, paused }), Condvar::new()))
     }
 
     /// While the menu is open the window gets one more picture, and the game
@@ -646,8 +804,11 @@ mod tests {
     #[test]
     fn menu_stops_the_game() {
         let shared = link(Input::default(), true);
-        let mut output = output(shared.clone(), || ());
-        let game = std::thread::spawn(move || output(&[1, 2].map(|color| vec![shown(color); WIDTH * HEIGHT])));
+        let (tell, told) = std::sync::mpsc::channel();
+        let (mut output, mut player) = (output(shared.clone(), move || tell.send(()).unwrap()), player(shared.clone()));
+        output(&[1, 2].map(|color| vec![shown(color); WIDTH * HEIGHT]));
+        told.try_recv().unwrap();
+        let game = std::thread::spawn(move || player());
         std::thread::sleep(5 * FRAME_TIME);
         assert!(!game.is_finished());
         let mut state = shared.0.lock().unwrap();
@@ -686,14 +847,14 @@ mod tests {
 
     /// The game waits for the speed of the console, and gets the input.
     #[test]
-    fn output_keeps_the_speed() {
+    fn player_keeps_the_speed() {
         let input = Input { pen : Some((3, 4)), buttons : 5, ..Input::default() };
         let shared = link(input, false);
-        let mut output = output(shared.clone(), || ());
-        let screens = [1, 2].map(|color| vec![shown(color); WIDTH * HEIGHT]);
+        let mut player = player(shared.clone());
         let start = Instant::now();
-        assert!((0..6).all(|_| output(&screens) == input));
+        assert!((0..6).all(|_| player() == input));
         assert!(start.elapsed() >= 5 * FRAME_TIME);
+        output(shared.clone(), || panic!("nobody waits"))(&[1, 2].map(|color| vec![shown(color); WIDTH * HEIGHT]));
         let picture = book(&shared.0.lock().unwrap().screens.take().unwrap(), 0);
         assert_eq!([picture[PAGE_WIDTH - 1], picture[PAGE_WIDTH]], [1, 2].map(shown));
     }
@@ -702,10 +863,9 @@ mod tests {
     #[test]
     fn faster() {
         let shared = link(Input { fast : true, ..Input::default() }, false);
-        let mut output = output(shared, || ());
-        let screens = [1, 2].map(|color| vec![shown(color); WIDTH * HEIGHT]);
+        let mut player = player(shared);
         let start = Instant::now();
-        (0..13).for_each(|_| _ = output(&screens));
+        (0..13).for_each(|_| _ = player());
         assert!((4 * FRAME_TIME..9 * FRAME_TIME).contains(&start.elapsed()), "{:?}", start.elapsed());
     }
 

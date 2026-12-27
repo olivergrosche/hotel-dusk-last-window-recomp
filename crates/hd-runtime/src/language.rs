@@ -1,10 +1,11 @@
-//! The language of what the program itself says, Turkish or English. The texts
-//! of the game come from the ROM, and what only helps to find errors in the
-//! program stays Turkish.
+//! The language of what the program itself says, Turkish or English. A PC says
+//! which one, the app for Android starts in English; the menu changes both. The
+//! texts of the game come from the ROM, and what only helps to find errors in
+//! the program stays Turkish.
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-static ENGLISH : AtomicBool = AtomicBool::new(false);
+static ENGLISH : AtomicBool = AtomicBool::new(true);
 
 pub fn set(english : bool) {
     ENGLISH.store(english, Relaxed);
@@ -16,11 +17,13 @@ pub fn is_english() -> bool {
 
 /// Takes the language of the PC. English for everybody who does not read
 /// Turkish.
+#[cfg(not(target_os = "android"))]
 pub fn detect() {
     set(!sys_locale::get_locale().is_some_and(|name| is_turkish(&name)));
 }
 
 /// Names of languages are like `tr` or `tr-TR`.
+#[cfg(not(target_os = "android"))]
 fn is_turkish(name : &str) -> bool {
     name.split(['-', '_']).next().is_some_and(|language| language.eq_ignore_ascii_case("tr"))
 }
@@ -40,13 +43,15 @@ macro_rules! say {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn names_of_languages() {
-        assert!(["tr", "tr-TR", "TR_cy.UTF-8"].into_iter().all(is_turkish));
-        assert!(!["en-US", "trv", "", "de-TR"].into_iter().any(is_turkish));
+        assert!(["tr", "tr-TR", "TR_cy.UTF-8"].into_iter().all(super::is_turkish));
+        assert!(!["en-US", "trv", "", "de-TR"].into_iter().any(super::is_turkish));
+    }
+
+    #[test]
+    fn english_at_first() {
         let n = 3;
-        assert_eq!(say!("{n} dosya {}", "{n} files {}", 'x'), "3 dosya x");
+        assert_eq!(say!("{n} dosya {}", "{n} files {}", 'x'), "3 files x");
     }
 }

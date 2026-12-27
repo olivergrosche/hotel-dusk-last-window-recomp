@@ -1,6 +1,8 @@
 //! Video memory: nine banks that the game assigns to different uses. Source:
 //! GBATEK, "DS Memory Control - VRAM".
 
+use std::ops::Range;
+
 /// Banks are assigned in units of this size.
 const PAGE : usize = 0x4000;
 
@@ -49,19 +51,66 @@ pub struct Vram {
     /// The same for pages that are just one bank, which is the usual case and
     /// has to be fast; `NOT_ONE` for the others.
     only : Vec<usize>,
+    pub controls : [u8; 9],
+    /// The parts that were written since `changes`.
+    changed : Marks,
+    /// The parts whose bytes only the artist has: pictures that were captured.
+    borrowed : Marks,
+}
+
+/// The bytes are looked after in parts of this size.
+const PART : usize = 0x400;
+
+/// Some of the parts.
+struct Marks {
+    any : bool,
+    parts : Vec<bool>,
+}
+
+impl Default for Marks {
+    fn default() -> Marks {
+        Marks { any : false, parts : vec![false; SIZE / PART] }
+    }
+}
+
+impl Marks {
+    fn set(&mut self, at : usize) {
+        self.any = true;
+        self.parts[at / PART] = true;
+    }
+
+    /// The marked bytes from their first to after their last one, without gaps.
+    /// Afterwards nothing is marked.
+    fn take(&mut self) -> Vec<Range<usize>> {
+        if !std::mem::take(&mut self.any) {
+            return Vec::new();
+        }
+        let mut ranges : Vec<Range<usize>> = Vec::new();
+        for (n, mark) in self.parts.iter_mut().enumerate() {
+            if !std::mem::take(mark) {
+                continue;
+            }
+            match ranges.last_mut() {
+                Some(last) if last.end == n * PART => last.end += PART,
+                _ => ranges.push(n * PART..(n + 1) * PART),
+            }
+        }
+        ranges
+    }
 }
 
 const NOT_ONE : usize = usize::MAX;
 
 impl Default for Vram {
     fn default() -> Vram {
-        Vram { bytes : vec![0; SIZE], pages : vec![Vec::new(); AREAS * PAGES], only : vec![NOT_ONE; AREAS * PAGES] }
+        Vram { bytes : vec![0; SIZE], pages : vec![Vec::new(); AREAS * PAGES], only : vec![NOT_ONE; AREAS * PAGES], controls : [0; 9], changed : Marks::default(), borrowed : Marks::default() }
     }
 }
 
 impl Vram {
     /// Applies the control registers of banks A-I.
     pub fn configure(&mut self, controls : [u8; 9]) {
+        self.controls = controls;
         self.pages.iter_mut().for_each(Vec::clear);
         for (bank, control) in controls.into_iter().enumerate().filter(|(_, control)| control >> 7 == 1) {
             let (start, size) = BANKS[bank];
@@ -117,6 +166,33 @@ impl Vram {
         for page in &self.pages[area as usize * PAGES + offset / PAGE] {
             let at = page + offset % PAGE;
             self.bytes[at..at + N].copy_from_slice(&value);
+            self.changed.set(at);
+        }
+    }
+
+    /// What was written since the last time, with its places.
+    pub fn changes(&mut self) -> Vec<(usize, Vec<u8>)> {
+        self.changed.take().into_iter().map(|range| (range.start, self.bytes[range].to_vec())).collect()
+    }
+
+    /// Takes over what changed in another one.
+    pub fn change(&mut self, at : usize, bytes : &[u8]) {
+        self.bytes[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    /// These bytes of `Plain` are not here but in the memory of the artist.
+    pub fn lend(&mut self, places : Range<usize>) {
+        (places.start / PART..places.end.div_ceil(PART)).for_each(|part| self.borrowed.set(part * PART));
+    }
+
+    /// Whether the bytes at this place have to be brought back first.
+    pub fn is_lent(&self, area : Area, offset : usize) -> bool {
+        self.borrowed.any && self.pages[area as usize * PAGES + offset / PAGE].iter().any(|page| self.borrowed.parts[(page + offset % PAGE) / PART])
+    }
+
+    pub fn bring_back(&mut self, artist : &Vram) {
+        for range in self.borrowed.take() {
+            self.bytes[range.clone()].copy_from_slice(&artist.bytes[range]);
         }
     }
 
@@ -208,6 +284,26 @@ mod tests {
         vram.write(BackgroundA, 0, [8]);
         vram.configure([0x80, 0x80, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!([vram.read(Plain, 0), vram.read(Plain, 0x2_0000)], [[8], [8]]);
+    }
+
+    /// The other memory gets what was written, and gives back what was lent.
+    #[test]
+    fn two_memories() {
+        let (mut ours, mut other) = (Vram::default(), Vram::default());
+        [&mut ours, &mut other].into_iter().for_each(|vram| vram.configure([0x80; 9]));
+        for (at, value) in [(0x10, 1), (0x3FE, 2), (0x400, 3), (0xA_3FFE, 4)] {
+            ours.write(Plain, at, [value]);
+        }
+        let changes = ours.changes();
+        assert_eq!(changes.iter().map(|(at, bytes)| (*at, bytes.len())).collect::<Vec<_>>(), [(0, 0x800), (0xA_3C00, 0x400)]);
+        changes.iter().for_each(|(at, bytes)| other.change(*at, bytes));
+        assert!(other.bytes == ours.bytes && ours.changes().is_empty());
+
+        ours.lend(0x5F0..0x610);
+        assert_eq!([0x3FF, 0x400, 0x7FF, 0x800].map(|at| ours.is_lent(Plain, at)), [false, true, true, false]);
+        other.write(Plain, 0x600, [5]);
+        ours.bring_back(&other);
+        assert_eq!((ours.read(Plain, 0x600), ours.is_lent(Plain, 0x600)), ([5], false));
     }
 
     /// The end of every bank fits into its area with any setting.

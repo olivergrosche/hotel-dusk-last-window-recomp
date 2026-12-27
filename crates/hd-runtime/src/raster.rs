@@ -8,6 +8,7 @@ use crate::geometry::{Corner, Geometry, Polygon, Scene};
 use crate::io::Io;
 use crate::video::{HEIGHT, WIDTH, rgb};
 use crate::vram::{Area, Vram};
+use std::sync::Mutex;
 
 pub const DISP3DCNT : u32 = 0x0400_0060;
 const ALPHA_TEST_REF : u32 = 0x0400_0340;
@@ -71,9 +72,9 @@ pub fn check(control : u16, geometry : &mut Geometry) {
 }
 
 /// What a pixel is before anything is drawn.
-pub fn background(io : &Io) -> Dot {
-    let depth = io.rules.clear_depth as i64 & 0x7FFF;
-    let [color, alpha] = io.rules.clear_color;
+pub fn background(rules : &Rules) -> Dot {
+    let depth = rules.clear_depth as i64 & 0x7FFF;
+    let [color, alpha] = rules.clear_color;
     Dot {
         color : rgb(color).map(|value| value as i64),
         alpha : alpha as i64 & 0x1F,
@@ -83,8 +84,8 @@ pub fn background(io : &Io) -> Dot {
 }
 
 /// Only pixels with more alpha than this are drawn.
-pub fn smallest_alpha(io : &Io) -> i64 {
-    if io.rules.control >> 2 & 1 == 1 { io.rules.alpha_test as i64 & 0x1F } else { 0 }
+pub fn smallest_alpha(rules : &Rules) -> i64 {
+    if rules.control >> 2 & 1 == 1 { rules.alpha_test as i64 & 0x1F } else { 0 }
 }
 
 /// The solid polygons and the translucent ones, in the order in which they
@@ -102,21 +103,47 @@ pub fn in_order(scene : &Scene) -> (Vec<&Polygon>, Vec<&Polygon>) {
     (solid, translucent)
 }
 
+/// So many rows are drawn at once. Processors of phones have fast and slow cores;
+/// with small parts a fast one simply takes more of them.
+const ROWS : usize = 8;
+/// More threads than this do not help much, and the game and the window need some, too.
+const THREADS : usize = 3;
+
 /// `gpu` does the same with the graphics card.
-pub fn draw(io : &Io, vram : &Vram, scene : &Scene) -> Vec<Pixel> {
-    let control = io.rules.control;
+pub fn draw(rules : &Rules, vram : &Vram, scene : &Scene) -> Vec<Pixel> {
+    let mut pixels = vec![Pixel::default(); WIDTH * HEIGHT];
+    let (solid, translucent) = in_order(scene);
+    let polygons : Vec<Shape> = solid.into_iter().chain(translucent).map(Shape::new).collect();
+    let threads = if polygons.is_empty() { 1 } else { std::thread::available_parallelism().map_or(1, usize::from).min(THREADS) };
+    let parts = Mutex::new(pixels.chunks_mut(ROWS * WIDTH).enumerate());
+    let work = || loop {
+        let Some((n, pixels)) = parts.lock().unwrap().next() else { return };
+        draw_rows(rules, vram, scene, &polygons, n * ROWS, pixels);
+    };
+    std::thread::scope(|scope| {
+        (1..threads).for_each(|_| _ = scope.spawn(work));
+        work();
+    });
+    pixels
+}
+
+/// Draws all polygons, but only the rows of `pixels`, which begin at `top`.
+fn draw_rows(rules : &Rules, vram : &Vram, scene : &Scene, polygons : &[Shape], top : usize, pixels : &mut [Pixel]) {
+    let control = rules.control;
     let mut target = Target {
-        dots : vec![background(io); WIDTH * HEIGHT],
+        dots : vec![background(rules); pixels.len()],
+        top : top as i64,
+        bottom : (top + pixels.len() / WIDTH) as i64,
         vram,
         depth_is_w : scene.depth_is_w,
         textures : control & 1 == 1,
         blending : control >> 3 & 1 == 1,
-        smallest_alpha : smallest_alpha(io),
+        smallest_alpha : smallest_alpha(rules),
     };
-    let (solid, translucent) = in_order(scene);
-    solid.into_iter().chain(translucent).for_each(|polygon| target.polygon(polygon));
-    let pixel = |dot : Dot| Pixel { color : dot.color.map(|value| value as u32), alpha : dot.alpha as u32 };
-    target.dots.into_iter().map(pixel).collect()
+    polygons.iter().for_each(|shape| target.polygon(shape));
+    for (pixel, dot) in pixels.iter_mut().zip(target.dots) {
+        *pixel = Pixel { color : dot.color.map(|value| value as u32), alpha : dot.alpha as u32 };
+    }
 }
 
 pub fn is_translucent(polygon : &Polygon) -> bool {
@@ -176,8 +203,27 @@ impl Steps {
     }
 }
 
+/// A polygon whose corners have the additional bits.
+struct Shape {
+    polygon : Polygon,
+    /// The first and the last row that it can have a pixel in.
+    rows : (i64, i64),
+}
+
+impl Shape {
+    fn new(polygon : &Polygon) -> Shape {
+        let corners : Vec<_> = polygon.corners.iter().map(|corner| Corner { x : corner.x << PART_BITS, ..*corner }).collect();
+        let lines = corners.iter().map(|corner| corner.y);
+        let rows = (lines.clone().min().unwrap_or(0), lines.max().unwrap_or(-1));
+        Shape { polygon : Polygon { corners, ..*polygon }, rows }
+    }
+}
+
 struct Target<'a> {
+    /// The rows from `top` up to, but without, `bottom`.
     dots : Vec<Dot>,
+    top : i64,
+    bottom : i64,
     vram : &'a Vram,
     depth_is_w : bool,
     textures : bool,
@@ -189,9 +235,10 @@ struct Target<'a> {
 impl Target<'_> {
     /// Lines and columns belong to a polygon from its first edge up to, but
     /// without, its last one, so neighbours do not overlap.
-    fn polygon(&mut self, polygon : &Polygon) {
-        let corners = polygon.corners.iter().map(|corner| Corner { x : corner.x << PART_BITS, ..*corner }).collect();
-        let polygon = &Polygon { corners, ..*polygon };
+    fn polygon(&mut self, Shape { polygon, rows } : &Shape) {
+        if rows.1 < self.top || rows.0 >= self.bottom {
+            return;
+        }
         if let Some((a, b)) = thin_line(polygon) {
             return self.line(polygon, a, b);
         }
@@ -200,8 +247,8 @@ impl Target<'_> {
         }
         // Edges from top to bottom
         let edges : Vec<_> = edges(polygon).filter(|(a, b)| a.y != b.y).map(|(a, b)| if a.y < b.y { (a, b) } else { (b, a) }).collect();
-        let top = edges.iter().map(|(a, _)| a.y).min().unwrap().max(0);
-        let bottom = edges.iter().map(|(_, b)| b.y).max().unwrap().min(HEIGHT as i64);
+        let top = edges.iter().map(|(a, _)| a.y).min().unwrap().max(self.top);
+        let bottom = edges.iter().map(|(_, b)| b.y).max().unwrap().min(self.bottom);
         for y in top..bottom {
             let crossed = edges.iter().filter(|(a, b)| (a.y..b.y).contains(&y));
             let mut points = crossed.map(|(a, b)| self.between(a, b, y - a.y, b.y - a.y));
@@ -225,7 +272,7 @@ impl Target<'_> {
         if height == 0 {
             return self.span(polygon, a.y, a, b, 1);
         }
-        for y in a.y.max(0)..b.y {
+        for y in a.y.max(self.top)..b.y.min(self.bottom) {
             let mut ends = [y, y + 1].map(|y| self.between(a, b, y - a.y, height));
             ends.sort_by_key(|end| end.x);
             self.span(polygon, y, &ends[0], &ends[1], 1);
@@ -256,7 +303,7 @@ impl Target<'_> {
     /// Draws the pixels of a row from `left` up to, but without, `right`; at
     /// least `least` of them.
     fn span(&mut self, polygon : &Polygon, y : i64, left : &Corner, right : &Corner, least : i64) {
-        if !(0..HEIGHT as i64).contains(&y) {
+        if !(self.top..self.bottom).contains(&y) {
             return;
         }
         let length = (right.x - left.x).max(1);
@@ -265,7 +312,8 @@ impl Target<'_> {
         let columns = first..end.max(start + least).min(WIDTH as i64);
         // The first pixel begins a little before the edge
         let inside = |x : i64| (x << PART_BITS) - left.x;
-        let at = |x : i64| y as usize * WIDTH + x as usize;
+        let row = (y - self.top) as usize * WIDTH;
+        let at = |x : i64| row + x as usize;
         if left.w != right.w {
             for x in columns {
                 let point = self.between(left, right, inside(x).max(0), length);
@@ -461,7 +509,7 @@ mod tests {
         mem.write32(0x0400_0540, 0);
         mem.io.take_scene();
         same_with_gpu(mem);
-        draw(&mem.io, &mem.vram, &mem.io.geometry.ready)
+        draw(&mem.io.rules, &mem.vram, &mem.io.geometry.ready)
     }
 
     /// Every scene of these tests also has to look the same when the graphics
@@ -472,8 +520,8 @@ mod tests {
         mem.write32(CLEAR_COLOR, 31 << 16 | 0x2108);
         mem.io.take_scene(); // the same scene again
         let scene = &mem.io.geometry.ready;
-        assert_eq!(gpu::missing(&mem.io, scene), None);
-        let (left, right) = (draw(&mem.io, &mem.vram, scene), painter.draw(mem, scene, &mut Default::default()));
+        assert_eq!(gpu::missing(&mem.io.rules, scene), None);
+        let (left, right) = (draw(&mem.io.rules, &mem.vram, scene), painter.draw(mem, scene, &mut Default::default()));
         for (at, (left, right)) in left.iter().zip(&right).enumerate() {
             assert_eq!(left, right, "x {} y {}", at % WIDTH, at / WIDTH);
         }
@@ -490,7 +538,7 @@ mod tests {
         let mixed = picture(&mut mem);
         mem.write16(DISP3DCNT, 1); // no blending
         mem.write32(CLEAR_DEPTH, 0);
-        let draw = |mem : &Memory| super::draw(&mem.io, &mem.vram, &mem.io.geometry.ready);
+        let draw = |mem : &Memory| super::draw(&mem.io.rules, &mem.vram, &mem.io.geometry.ready);
         assert!(draw(&mem) == mixed);
         mem.io.take_scene();
         assert!(draw(&mem) != mixed);

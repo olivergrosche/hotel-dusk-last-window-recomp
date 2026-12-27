@@ -2,8 +2,10 @@
 
 pub mod achievements;
 mod arm7;
+mod artist;
 mod camera;
 mod card;
+pub mod clock;
 mod cpu;
 pub mod dialogue;
 mod dispatch;

@@ -3,11 +3,15 @@
 // Players do not want a console window next to the game
 #![cfg_attr(feature = "package", windows_subsystem = "windows")]
 
+#[cfg(target_os = "android")]
+mod android;
+mod buttons;
 mod controls;
 mod launcher;
 mod menu;
 mod pad;
 mod patch;
+#[cfg_attr(target_os = "android", path = "player_android.rs")]
 mod player;
 mod prepare;
 mod screen;
@@ -18,7 +22,7 @@ mod window;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
-use hd_runtime::video::Output;
+use hd_runtime::video::{Input, Output, Player};
 use hd_runtime::{Card, Cpu, Memory, Save, SoundOutput, call, language, library, report, say, settings};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -32,6 +36,7 @@ const USAGE : &str = "kullanım / usage: hd-runtime <rom.nds> [kare sayısı [so
 kare sayısı verilirse pencere açılmaz";
 
 fn main() -> ExitCode {
+    #[cfg(not(target_os = "android"))]
     language::detect();
     if PACKAGE && let Ok(file) = settings_file(Path::new("")) {
         language::set(controls::Settings::open(&file).english);
@@ -73,11 +78,11 @@ fn run(mut args : Vec<String>) -> Result<(), String> {
             let settings = settings_file(&path)?;
             let (skip, log) = (Arc::<SkipButton>::default(), Log::default());
             let shared = (skip.clone(), log.clone());
-            window::run(settings, control, skip, log, move |output, painter| start(&path, None, Some(output), Some(painter), sound, shared))
+            window::run(settings, control, skip, log, move |output, player, painter| start(&path, None, Some((output, player)), Some(painter), sound, shared))
         }
         // The run stops when the last frame begins to be shown
         Some(frames) => {
-            let picture = args.get(2).cloned().map(|file| window::save_picture(file, frames.saturating_sub(1)));
+            let picture = args.get(2).cloned().map(|file| -> (Output, Player) { (window::save_picture(file, frames.saturating_sub(1)), Box::new(Input::default)) });
             // Without a window the processor draws, so that every PC gives
             // the same picture
             start(&path, Some(frames), picture, None, sound, Default::default())
@@ -152,7 +157,7 @@ fn both(speaker : Option<SoundOutput>, file : Option<SoundOutput>) -> Option<Sou
 fn start(
     path : &Path,
     frames : Option<u32>,
-    output : Option<Output>,
+    output : Option<(Output, Player)>,
     painter : Option<Painter>,
     sound : Option<SoundOutput>,
     shared : (Arc<SkipButton>, Log),
@@ -172,7 +177,7 @@ fn boot(
     rom : Vec<u8>,
     save : Save,
     frames : Option<u32>,
-    output : Option<Output>,
+    output : Option<(Output, Player)>,
     painter : Option<Painter>,
     sound : Option<SoundOutput>,
     (skip, log) : (Arc<SkipButton>, Log),
@@ -194,8 +199,15 @@ fn boot(
     }
     mem.io.verbose = true;
     mem.io.frame_limit = frames;
-    mem.video.output = output;
-    mem.video.painter = painter;
+    if let Some((output, player)) = output {
+        mem.video.set_output(output, player);
+    }
+    mem.video.set_scene_started(Box::new(window::scene_started));
+    mem.video.studio.set_painter(painter);
+    // Without a window everything happens one after the other
+    if frames.is_none() {
+        mem.video.studio.work_apart();
+    }
     mem.puzzle.button = skip;
     mem.dialogue = log;
     mem.achievements.output = launcher::connect();

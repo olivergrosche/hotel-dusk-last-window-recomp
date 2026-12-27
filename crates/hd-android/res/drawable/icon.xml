@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The key of a hotel room with its tag, drawn for this program -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#23303F" android:pathData="M22,4h64a18,18 0 0 1 18,18v64a18,18 0 0 1 -18,18h-64a18,18 0 0 1 -18,-18v-64a18,18 0 0 1 18,-18z" />
+    <path android:fillColor="#E9C46A" android:fillType="evenOdd" android:pathData="M34,18a14,14 0 1 1 0,28a14,14 0 1 1 0,-28z M34,26a6,6 0 1 0 0,12a6,6 0 1 0 0,-12z M46,28h40v8h-6v9h-7v-9h-6v7h-7v-7h-14z" />
+    <path android:fillColor="#B5563C" android:pathData="M34,48l16,10v34h-32v-34z" />
+    <path android:strokeColor="#F4EDE0" android:strokeWidth="2.6" android:pathData="M22,68h5v5h-5v6h5 M31,70l2,-2v11 M43,68h-5v5h5v6h-5" />
+</vector>

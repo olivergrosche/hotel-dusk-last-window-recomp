@@ -3,6 +3,7 @@
 
 use egui::{ClippedPrimitive, TexturesDelta};
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
+use hd_runtime::clock::Clock;
 use hd_runtime::gpu::{self, Large, Painter, Spared};
 use hd_runtime::letters::{CELL, SLOTS};
 use hd_runtime::network::{self, Network, Work};
@@ -38,25 +39,36 @@ pub struct Drawing {
 }
 
 pub struct Screen {
-    surface : Surface<'static>,
+    instance : Instance,
+    /// None while a phone shows something else.
+    surface : Option<Surface<'static>>,
     config : SurfaceConfiguration,
     device : Device,
     queue : Queue,
-    /// Draws `enlarged`, then the window.
-    pipelines : [RenderPipeline; 2],
+    /// By `Step`.
+    pipelines : [RenderPipeline; 4],
     picture : Texture,
     /// The picture with smooth lines.
     enlarged : Texture,
+    /// The picture before it is stretched to the size of the window.
+    finished : Texture,
+    /// Whether a part of `picture` is from a large one.
+    has_large : bool,
     /// The colors of `picture`, for the networks.
     colors : Texture,
     /// The better one and the small one.
-    networks : [Network; 2],
+    networks : Vec<Network>,
     /// What draws `colors` larger: each one takes the result of the one before.
     work : Vec<Work>,
     /// What `work` was made for: what is spared, and whether two are needed.
     work_for : Option<(Spared, bool)>,
+    /// What was sent last into `picture`, `inks` and `colors`. Kept so that their
+    /// memory can be used again.
+    sent : (Vec<[[u8; 4]; 4]>, Vec<[[u8; 4]; 2]>),
+    /// Whether there is a letter in `inks`.
+    has_letters : bool,
     /// What is in `colors`, and whether `work` has drawn that already.
-    drawn : Vec<u8>,
+    drawn : Vec<[u8; 4]>,
     is_drawn : bool,
     /// The large pictures that the parts of `picture` are in.
     large : Texture,
@@ -68,7 +80,32 @@ pub struct Screen {
     /// What the shader has to know besides the pictures.
     settings : Buffer,
     menu : Renderer,
+    /// For `enlarged`, `finished` and the window.
+    clocks : [Clock; 3],
     shared : Arc<Mutex<Large>>,
+}
+
+/// What is drawn with a function of screen.wgsl.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    /// `enlarged`.
+    Enlarge,
+    /// The window at once.
+    Show,
+    /// The same into `finished`, and that into the window.
+    Finish,
+    Stretch,
+}
+
+impl Step {
+    /// Whether the shader reads what has this number there.
+    fn reads(self, binding : u32) -> bool {
+        match self {
+            Step::Enlarge => binding < 3,
+            Step::Show | Step::Finish => true,
+            Step::Stretch => matches!(binding, 2 | 4),
+        }
+    }
 }
 
 const ENLARGED : TextureFormat = TextureFormat::Rgba8Unorm;
@@ -96,6 +133,13 @@ impl Screen {
         let instance = gpu::instance();
         let surface = instance.create_surface(window).map_err(|e| e.to_string())?;
         let (adapter, device, queue) = gpu::open(&instance, Some(&surface))?;
+        // Phones are too slow for the networks, and the drivers of some cannot
+        // even prepare them
+        let networks : Vec<Network> = match cfg!(target_os = "android") {
+            true => Vec::new(),
+            false => [network::LARGE, network::SMALL].map(|text| Network::new(&device, &queue, text)).into(),
+        };
+        let least = if networks.is_empty() { Spared::Networks } else { Spared::Nothing };
 
         let (width, height) = (window_size.width.max(1), window_size.height.max(1));
         let mut config = surface.get_default_config(&adapter, width, height).ok_or(hd_runtime::say!("ekran kartı pencereye çizemiyor", "the graphics card cannot draw in the window"))?;
@@ -108,8 +152,10 @@ impl Screen {
         surface.configure(&device, &config);
 
         let [picture, inks, colors] = inputs(&device, size);
-        let pipelines = [("enlarge", ENLARGED), ("show", config.format)].map(|(name, format)| pipeline(&device, name, format));
+        let steps = [("enlarge", ENLARGED), ("show", config.format), ("show", ENLARGED), ("stretch", config.format)];
+        let pipelines = steps.map(|(name, format)| pipeline(&device, name, format));
         let enlarged = texture(&device, ENLARGED, (1, 1), TextureUsages::RENDER_ATTACHMENT);
+        let finished = enlarged.clone();
         let sampler = device.create_sampler(&SamplerDescriptor {
             mag_filter : FilterMode::Linear,
             min_filter : FilterMode::Linear,
@@ -117,24 +163,38 @@ impl Screen {
         });
         let settings = device.create_buffer(&BufferDescriptor {
             label : None,
-            size : 8,
+            size : 16,
             usage : BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation : false,
         });
         let large = texture(&device, TextureFormat::Rgba8Unorm, (1, 1), TextureUsages::empty());
-        let networks = [network::LARGE, network::SMALL].map(|text| Network::new(&device, &queue, text));
         let shapes_size = ((IN_ROW * CELL) as u32, (SLOTS / IN_ROW * CELL) as u32);
         let shapes = texture(&device, TextureFormat::R8Unorm, shapes_size, TextureUsages::COPY_DST);
-        let shared = Arc::new(Mutex::new(Large::default()));
-        let painter = Painter::new(device.clone(), queue.clone(), shared.clone());
+        let shared = Arc::new(Mutex::new(Large { spared : least, least, ..Large::default() }));
+        let painter = Painter::new(device.clone(), queue.clone(), shared.clone(), !cfg!(target_os = "android"));
         let menu = Renderer::new(&device, config.format, RendererOptions::default());
+        let clocks = [0; 3].map(|_| Clock::new(&device, &queue));
         let (work, work_for, drawn, is_drawn) = (Vec::new(), None, Vec::new(), false);
+        let (sent, has_letters, has_large) = Default::default();
         let mut screen = Screen {
-            surface, config, device, queue, pipelines, picture, enlarged, colors, networks, work, work_for, drawn, is_drawn, large, inks, shapes, sampler,
-            settings, menu, shared,
+            instance, surface : Some(surface), config, device, queue, pipelines, picture, enlarged, finished, has_large, colors, networks, work, work_for, sent, has_letters, drawn, is_drawn, large, inks, shapes, sampler,
+            settings, menu, clocks, shared,
         };
         screen.follow_scale();
         Ok((screen, painter))
+    }
+
+    /// The window is gone until `attach`.
+    pub fn detach(&mut self) {
+        self.surface = None;
+    }
+
+    /// Draws into this window from now on.
+    pub fn attach(&mut self, window : Arc<Window>) -> Result<(), String> {
+        let size = window.inner_size();
+        self.surface = Some(self.instance.create_surface(window).map_err(|e| e.to_string())?);
+        self.resize(size.width, size.height);
+        Ok(())
     }
 
     /// The large pictures have at least as many pixels as the window, and the
@@ -163,7 +223,7 @@ impl Screen {
     pub fn resize(&mut self, width : u32, height : u32) {
         if width > 0 && height > 0 {
             (self.config.width, self.config.height) = (width, height);
-            self.surface.configure(&self.device, &self.config);
+            self.surface.iter().for_each(|surface| surface.configure(&self.device, &self.config));
             self.follow_scale();
         }
     }
@@ -172,6 +232,7 @@ impl Screen {
     pub fn resize_picture(&mut self, size : (u32, u32)) {
         if size != (self.picture.width(), self.picture.height()) {
             [self.picture, self.inks, self.colors] = inputs(&self.device, size);
+            self.has_letters = false;
             // The networks have to read the new one
             (self.work_for, self.drawn) = (None, Vec::new());
             self.follow_scale();
@@ -184,33 +245,56 @@ impl Screen {
 
     /// Replaces the picture.
     pub fn load(&mut self, picture : &[Shown]) {
-        let changed = {
+        let (changed, drawing) = {
             let mut shared = self.shared.lock().unwrap();
             // They are new ones after the size of the window has changed
             if let Some(large) = &shared.pictures {
                 self.large = large.clone();
             }
-            std::mem::take(&mut shared.letters.changed)
+            (std::mem::take(&mut shared.letters.changed), shared.drawing())
         };
         for (slot, distances) in changed {
             let origin = Origin3d { x : (slot % IN_ROW * CELL) as u32, y : (slot / IN_ROW * CELL) as u32, z : 0 };
             self.write(&self.shapes, origin, CELL as u32, &distances);
         }
-        let numbers = |pixel : &Shown| [pixel.color, pixel.origin.rest, pixel.origin.parts[0].0, pixel.origin.parts[1].0];
-        let bytes : Vec<u8> = picture.iter().flat_map(numbers).flat_map(u32::to_le_bytes).collect();
-        self.write(&self.picture, Origin3d::ZERO, self.picture.width(), &bytes);
-        let bytes : Vec<u8> = picture.iter().flat_map(|pixel| [pixel.origin.letter, pixel.origin.ink]).flat_map(u32::to_le_bytes).collect();
-        self.write(&self.inks, Origin3d::ZERO, self.inks.width(), &bytes);
-        let colors = picture.iter().flat_map(|pixel| {
+        let (mut numbers, mut inks) = std::mem::take(&mut self.sent);
+        numbers.clear();
+        numbers.extend(picture.iter().map(|Shown { color, origin }| [*color, origin.rest, origin.parts[0].0, origin.parts[1].0].map(u32::to_le_bytes)));
+        self.write(&self.picture, Origin3d::ZERO, self.picture.width(), numbers.as_flattened().as_flattened());
+        self.has_large = picture.iter().any(|pixel| pixel.origin.parts[0].0 != 0);
+        // Without letters it only has to be emptied once
+        let has_letters = picture.iter().any(|pixel| pixel.origin.letter != 0);
+        if has_letters || self.has_letters {
+            inks.clear();
+            inks.extend(picture.iter().map(|pixel| [pixel.origin.letter, pixel.origin.ink].map(u32::to_le_bytes)));
+            self.write(&self.inks, Origin3d::ZERO, self.inks.width(), inks.as_flattened().as_flattened());
+            self.has_letters = has_letters;
+        }
+        self.sent = (numbers, inks);
+        // Only the networks need them
+        if drawing != 3 {
+            self.drawn.clear();
+            return;
+        }
+        let colors = picture.iter().map(|pixel| {
             let [b, g, r, _] = pixel.color.to_le_bytes();
             [r, g, b, 255]
         });
         // Many pictures are the same as before, and need no work
         if !colors.clone().eq(self.drawn.iter().copied()) {
-            self.drawn = colors.collect();
-            self.write(&self.colors, Origin3d::ZERO, self.colors.width(), &self.drawn);
+            self.drawn.clear();
+            self.drawn.extend(colors);
+            self.write(&self.colors, Origin3d::ZERO, self.colors.width(), self.drawn.as_flattened());
             self.is_drawn = false;
         }
+    }
+
+    /// How large `finished` has to be to lose nothing. None if the window is drawn
+    /// at once, because that is not more work or the picture is drawn smoothly.
+    fn finished_scale(&self, drawing : u32, largest : u32) -> Option<u32> {
+        let is_plain = !self.has_large && !self.has_letters && drawing == 0;
+        let scale = if is_plain { 1 } else { largest.max(1) };
+        (drawing < 2 && (scale as f32) < self.place().scale).then_some(scale)
     }
 
     /// Draws the colors of the picture larger with the networks, if that has
@@ -218,11 +302,13 @@ impl Screen {
     fn draw_larger(&mut self, encoder : &mut CommandEncoder, spared : Spared) {
         let wanted = Some((spared, self.place().scale > TWO_NETWORKS));
         if self.work_for != wanted {
-            let first = &self.networks[(spared != Spared::Nothing) as usize];
+            // The better one comes first, if there are both
+            let small = self.networks.last().unwrap();
+            let first = if spared == Spared::Nothing { &self.networks[0] } else { small };
             self.work = vec![first.prepare(&self.device, &self.colors)];
             if self.place().scale > TWO_NETWORKS {
                 // The lines are clear by now, so the small one is enough
-                self.work.push(self.networks[1].prepare(&self.device, &self.work[0].result));
+                self.work.push(small.prepare(&self.device, &self.work[0].result));
             }
             self.work_for = wanted;
             self.is_drawn = false;
@@ -256,57 +342,74 @@ impl Screen {
 
     fn draw(&mut self, menu : Option<&Drawing>) -> Result<(), String> {
         use CurrentSurfaceTexture::*;
-        let target = match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else { return Ok(()) };
+        let target = match surface.get_current_texture() {
             Success(target) | Suboptimal(target) => target,
             // Nobody can see the window, or it has just changed: the next
             // picture comes soon
             Timeout | Occluded => return Ok(()),
             Outdated => {
-                self.surface.configure(&self.device, &self.config);
+                surface.configure(&self.device, &self.config);
                 return Ok(());
             }
             Lost | Validation => return Err(hd_runtime::say!("ekran kartıyla bağlantı koptu", "the graphics card is gone")),
         };
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let (drawing, spared, text) = {
-            let shared = self.shared.lock().unwrap();
-            (shared.drawing(), shared.spared, shared.text)
+        let _ = self.device.poll(PollType::Poll);
+        let (drawing, spared, text, largest) = {
+            let mut shared = self.shared.lock().unwrap();
+            let is_drawn = [shared.drawing() == 2, self.finished_scale(shared.drawing(), shared.largest).is_some(), true];
+            let times = self.clocks.iter().zip(is_drawn).filter(|(_, is_drawn)| *is_drawn);
+            shared.window_time = times.map(|(clock, _)| clock.time()).sum();
+            (shared.drawing(), shared.spared, shared.text, shared.largest)
         };
-        let settings = [drawing, text as u32].map(u32::to_le_bytes);
+        let settings = [drawing, text as u32, self.has_letters as u32, 0].map(u32::to_le_bytes);
         self.queue.write_buffer(&self.settings, 0, settings.as_flattened());
         if drawing == 2 {
             let enlarged = self.enlarged.create_view(&Default::default());
-            self.draw_picture(&mut begin(&mut encoder, &enlarged), 0, &self.enlarged);
+            self.draw_picture(&mut begin(&mut encoder, &enlarged, self.clocks[0].writes()), Step::Enlarge, &self.enlarged);
         } else if drawing == 3 {
             self.draw_larger(&mut encoder, spared);
         }
-        let enlarged = if drawing == 3 { &self.work.last().unwrap().result } else { &self.enlarged };
+        let mut enlarged = if drawing == 3 { &self.work.last().unwrap().result } else { &self.enlarged };
+        let mut step = Step::Show;
+        if let Some(scale) = self.finished_scale(drawing, largest) {
+            let size = self.size_at(scale as f32);
+            if size != (self.finished.width(), self.finished.height()) {
+                self.finished = texture(&self.device, ENLARGED, size, TextureUsages::RENDER_ATTACHMENT);
+            }
+            let finished = self.finished.create_view(&Default::default());
+            self.draw_picture(&mut begin(&mut encoder, &finished, self.clocks[1].writes()), Step::Finish, enlarged);
+            (step, enlarged) = (Step::Stretch, &self.finished);
+        }
         let size_in_pixels = [self.config.width, self.config.height];
         let menu = menu.map(|menu| (&menu.shapes, ScreenDescriptor { size_in_pixels, pixels_per_point : menu.pixels_per_point }));
         if let Some((shapes, size)) = &menu {
             // It only has commands of its own for shapes that we do not use
             self.menu.update_buffers(&self.device, &self.queue, &mut encoder, shapes, size);
         }
-        let mut pass = begin(&mut encoder, &view);
+        let mut pass = begin(&mut encoder, &view, self.clocks[2].writes());
         let Place { left, top, scale } = self.place();
         let (width, height) = self.size_at(scale);
         pass.set_viewport(left, top, width as f32, height as f32, 0.0, 1.0);
-        self.draw_picture(&mut pass, 1, enlarged);
+        self.draw_picture(&mut pass, step, enlarged);
         // Ends the pass when it is dropped
         let mut pass = pass.forget_lifetime();
         if let Some((shapes, size)) = &menu {
             self.menu.render(&mut pass, shapes, size);
         }
         drop(pass);
-        self.queue.submit([encoder.finish()]);
+        self.clocks.iter().for_each(|clock| clock.stop(&mut encoder));
+        let commands = encoder.finish();
+        self.queue.submit([commands]);
+        self.clocks.iter().for_each(Clock::read);
         self.queue.present(target);
         Ok(())
     }
 
-    /// Uses pipeline number `n`. Only the second one reads what the first one
-    /// or a network has drawn.
-    fn draw_picture(&self, pass : &mut RenderPass, n : usize, enlarged : &Texture) {
+    fn draw_picture(&self, pass : &mut RenderPass, step : Step, enlarged : &Texture) {
+        let pipeline = &self.pipelines[step as usize];
         let large = self.large.create_view(&TextureViewDescriptor { dimension : Some(TextureViewDimension::D2Array), ..Default::default() });
         let [picture, enlarged, inks, shapes] = [&self.picture, enlarged, &self.inks, &self.shapes].map(|texture| texture.create_view(&Default::default()));
         let resources = [
@@ -320,20 +423,20 @@ impl Screen {
         ];
         let entries = resources.into_iter().zip(0..).map(|(resource, binding)| BindGroupEntry { binding, resource });
         // Each has a place only for what it reads
-        let entries : Vec<_> = entries.filter(|entry| n == 1 || entry.binding < 3).collect();
+        let entries : Vec<_> = entries.filter(|entry| step.reads(entry.binding)).collect();
         let bindings = self.device.create_bind_group(&BindGroupDescriptor {
             label : None,
-            layout : &self.pipelines[n].get_bind_group_layout(0),
+            layout : &pipeline.get_bind_group_layout(0),
             entries : &entries,
         });
-        pass.set_pipeline(&self.pipelines[n]);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bindings, &[]);
         pass.draw(0..4, 0..1);
     }
 }
 
 /// Begins to draw into an empty picture.
-fn begin<'a>(encoder : &'a mut CommandEncoder, view : &TextureView) -> RenderPass<'a> {
+fn begin<'a>(encoder : &'a mut CommandEncoder, view : &TextureView, timestamp_writes : Option<RenderPassTimestampWrites>) -> RenderPass<'a> {
     encoder.begin_render_pass(&RenderPassDescriptor {
         color_attachments : &[Some(RenderPassColorAttachment {
             view,
@@ -341,6 +444,7 @@ fn begin<'a>(encoder : &'a mut CommandEncoder, view : &TextureView) -> RenderPas
             resolve_target : None,
             ops : Operations { load : LoadOp::Clear(Color::BLACK), store : StoreOp::Store },
         })],
+        timestamp_writes,
         ..Default::default()
     })
 }
@@ -404,7 +508,7 @@ mod tests {
     #[test]
     fn shaders() {
         match gpu::open(&gpu::instance(), None) {
-            Ok((_, device, _)) => ["enlarge", "show"].iter().for_each(|name| drop(pipeline(&device, name, ENLARGED))),
+            Ok((_, device, _)) => ["enlarge", "show", "stretch"].iter().for_each(|name| drop(pipeline(&device, name, ENLARGED))),
             Err(error) => eprintln!("no graphics card, skipped: {error}"),
         }
     }

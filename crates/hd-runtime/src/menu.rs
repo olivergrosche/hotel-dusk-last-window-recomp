@@ -2,10 +2,11 @@
 //! pictures look and how loud it is. Source of the calls: docs.rs/egui and docs.rs/egui-winit.
 
 use crate::controls::{self, ACTIONS, Key, Settings};
+use crate::buttons::{Button, HAS_BUTTONS, Spot};
+use crate::pad::Button as Pad;
 use crate::screen::Drawing;
-use egui::{Align2, Area, Color32, Event, Frame, Grid, Id, Modal, Modifiers, PointerButton, Pos2, RichText, ScrollArea, Slider, Ui, ViewportId, vec2};
+use egui::{Align2, Area, Color32, Event, FontId, Frame, Grid, Id, LayerId, Modal, Modifiers, PointerButton, Pos2, Rect, RichText, ScrollArea, Slider, Ui, ViewportId, vec2};
 use egui_winit::State;
-use gilrs::Button as Pad;
 use hd_runtime::dialogue::Log;
 use hd_runtime::puzzle::SkipButton;
 use hd_runtime::say;
@@ -13,9 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
-use winit::event::WindowEvent;
+use winit::event::{KeyEvent, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::Window;
 
 /// Between the rows, and between the columns.
@@ -55,8 +55,9 @@ pub struct Menu {
 /// What the list of the actions is about.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Device {
-    #[default]
+    #[cfg_attr(not(target_os = "android"), default)]
     Keyboard,
+    #[cfg_attr(target_os = "android", default)]
     Gamepad,
 }
 
@@ -143,7 +144,7 @@ impl Menu {
             && key.state.is_pressed()
             && (self.page.waiting.is_some() || code == KeyCode::Escape)
         {
-            let typed = key.key_without_modifiers().to_text().and_then(|text| text.chars().next());
+            let typed = letter(key);
             if !key.repeat {
                 self.is_open = self.page.key(code, typed, settings);
                 window.request_redraw();
@@ -169,10 +170,34 @@ impl Menu {
         Some(picture(&mut self.state, window, |ui| show_hint(ui, opacity)))
     }
 
+    /// The buttons on the screen, brighter while they are `pushed`.
+    pub fn buttons(&mut self, window : &Window, spots : &[Spot], pushed : &[Button]) -> Drawing {
+        picture(&mut self.state, window, |ui| {
+            let scale = ui.ctx().pixels_per_point();
+            for spot in spots {
+                let light = if pushed.contains(&spot.button) { 110 } else { 40 };
+                let middle = Pos2::new(spot.middle.0, spot.middle.1) / scale;
+                let size = vec2(spot.half.0, spot.half.1) * 1.9 / scale;
+                let painter = ui.ctx().layer_painter(LayerId::background());
+                painter.rect_filled(Rect::from_center_size(middle, size), size.y * 0.2, Color32::from_white_alpha(light));
+                painter.text(middle, Align2::CENTER_CENTER, spot.button.label(), FontId::proportional(size.x * 0.27), Color32::from_white_alpha(200));
+            }
+        })
+    }
+
     /// Only this text, in the middle of the window.
     pub fn note(&mut self, window : &Window, text : &str) -> Drawing {
         picture(&mut self.state, window, |ui| _ = ui.centered_and_justified(|ui| ui.heading(text)))
     }
+}
+
+/// What the key writes without Shift and the like.
+fn letter(key : &KeyEvent) -> Option<char> {
+    #[cfg(not(target_os = "android"))]
+    let key = winit::platform::modifier_supplement::KeyEventExtModifierSupplement::key_without_modifiers(key);
+    #[cfg(target_os = "android")]
+    let key = &key.logical_key;
+    key.to_text().and_then(|text| text.chars().next())
 }
 
 /// How well the hint can be seen after this time; None when it is over.
@@ -234,14 +259,17 @@ impl Page {
             return self.show_log(ui);
         }
         let content = |ui : &mut Ui| {
-            ui.heading(say!("Kontroller", "Controls"));
-            ui.horizontal(|ui| {
-                for (device, name) in [(Device::Keyboard, say!("Klavye", "Keyboard")), (Device::Gamepad, "Gamepad".into())] {
-                    if ui.selectable_value(&mut self.device, device, name).changed() {
-                        self.waiting = None;
+            ui.heading(if HAS_BUTTONS { "Gamepad".into() } else { say!("Kontroller", "Controls") });
+            // Hardly anybody has a keyboard at a phone
+            if !HAS_BUTTONS {
+                ui.horizontal(|ui| {
+                    for (device, name) in [(Device::Keyboard, say!("Klavye", "Keyboard")), (Device::Gamepad, "Gamepad".into())] {
+                        if ui.selectable_value(&mut self.device, device, name).changed() {
+                            self.waiting = None;
+                        }
                     }
-                }
-            });
+                });
+            }
             ui.add_space(SPACING[1]);
             // Two actions next to each other, so that it is not too high
             let keys = Grid::new("keys").num_columns(6).min_col_width(COLUMN).spacing(SPACING).show(ui, |ui| {
@@ -264,15 +292,17 @@ impl Page {
                 ),
             });
             // Nobody finds this out alone
-            ui.weak(say!(
+            ui.weak(if HAS_BUTTONS { say!("İki şeyi birlikte itmek için iki parmak kullan.", "To push two things together use two fingers.") } else { say!(
                 "İki şeyi birlikte itmek için: birinin üstünde ikinci parmağı basılı tut, öbürüne kalemle bas ve kalemi it.",
                 "To push two things together: hold the second finger on one, press the pen on the other and move the pen."
-            ));
+            ) });
             ui.separator();
             ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings"));
             ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text"));
             ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures"));
-            ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)"));
+            if !HAS_BUTTONS {
+                ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)"));
+            }
             ui.horizontal(|ui| {
                 ui.label(say!("Sayfaların arası", "Gap between the pages"));
                 ui.add(Slider::new(&mut settings.gap, 0..=controls::HINGE));
@@ -301,7 +331,7 @@ impl Page {
                     self.waiting = None;
                 }
                 self.quits |= ui.button(say!("Oyundan çık", "Quit the game")).clicked();
-                !ui.button(say!("Kapat (F1)", "Close (F1)")).clicked()
+                !ui.button(if HAS_BUTTONS { say!("Kapat", "Close") } else { say!("Kapat (F1)", "Close (F1)") }).clicked()
             }).inner
         };
         let room = ui.ctx().content_rect().size() * 0.9;
@@ -383,7 +413,7 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, RawInput, Rect, Shape, vec2};
+    use egui::{Context, RawInput, Shape};
 
     /// The menu without a window.
     #[derive(Default)]
@@ -436,12 +466,12 @@ mod tests {
         let mut player = Player::default();
         // The buttons are found line by line
         for (n, action) in [(0, 0), (1, 9), (17, 17)] {
-            player.click("değiştir", n);
+            player.click("change", n);
             assert_eq!(player.page.waiting, Some(action));
             assert!(player.page.key(KeyCode::Escape, None, &mut player.settings));
             assert_eq!((player.page.waiting, &player.settings), (None, &Settings::default()));
         }
-        player.click("değiştir", 0);
+        player.click("change", 0);
         // F1 cannot be chosen: still waiting
         assert!(player.page.key(KeyCode::F1, None, &mut player.settings));
         assert_eq!(player.page.waiting, Some(0));
@@ -456,16 +486,16 @@ mod tests {
     fn change_buttons() {
         let mut player = Player::default();
         assert!(!player.page.pad(Pad::East, &mut player.settings));
-        player.click("değiştir", 0);
+        player.click("change", 0);
         assert!(!player.page.pad(Pad::East, &mut player.settings));
         assert_eq!((player.page.waiting, &player.settings), (Some(0), &Settings::default()));
         player.click("Gamepad", 0);
         assert_eq!(player.page.waiting, None);
-        player.click("değiştir", 0);
+        player.click("change", 0);
         assert!(player.page.key(KeyCode::KeyG, Some('g'), &mut player.settings));
         assert_eq!(player.page.waiting, Some(0));
         assert!(player.page.pad(Pad::East, &mut player.settings));
-        assert_eq!((player.page.waiting, player.settings.pad(0), player.settings.pad(1)), (None, "B / Daire", "A / Çarpı"));
+        assert_eq!((player.page.waiting, player.settings.pad(0), player.settings.pad(1)), (None, "B / Circle", "A / Cross"));
         assert_eq!(player.settings.key(0), Settings::default().key(0));
     }
 
@@ -474,14 +504,14 @@ mod tests {
     #[test]
     fn skip_a_puzzle() {
         let mut player = Player::default();
-        assert!(!player.look(vec![]).iter().any(|(text, _)| text == "Bulmacayı atla"));
+        assert!(!player.look(vec![]).iter().any(|(text, _)| text == "Skip this puzzle"));
         let skip = player.page.skip.clone();
         skip.enabled.store(true, Relaxed);
-        player.click("Bulmacayı atla", 0);
-        player.click("Hayır", 0);
-        player.click("Bulmacayı atla", 0);
+        player.click("Skip this puzzle", 0);
+        player.click("No", 0);
+        player.click("Skip this puzzle", 0);
         assert!(!skip.pressed.load(Relaxed) && !player.closed);
-        player.click("Evet, atla", 0);
+        player.click("Yes, skip it", 0);
         assert!(skip.pressed.load(Relaxed) && player.closed);
     }
 
@@ -494,12 +524,12 @@ mod tests {
             (0..3).for_each(|_| _ = player.look(vec![]));
             player.look(vec![]).iter().any(|(found, _)| found == text)
         };
-        player.click("Konuşma geçmişi", 1);
-        assert!(has(&mut player, "Henüz kimse konuşmadı.") && !has(&mut player, "Kontroller"));
+        player.click("Past dialogue", 1);
+        assert!(has(&mut player, "Nobody has said anything yet.") && !has(&mut player, "Controls"));
         let saying = |speaker, text : &str| hd_runtime::dialogue::Saying { speaker, thought : false, text : text.into() };
         player.page.log.lock().unwrap().extend([saying(None, "December, 1979"), saying(Some("Louis"), "Hey, man.")]);
         assert!(["December, 1979", "Louis", "Hey, man."].iter().all(|text| has(&mut player, text)));
-        player.click("Kapat", 0);
+        player.click("Close", 0);
         assert!(player.closed);
     }
 
@@ -507,21 +537,22 @@ mod tests {
     #[test]
     fn other_buttons() {
         let mut player = Player::default();
-        player.click("3D dokuları yumuşat", 0);
-        player.click("Karakterleri ve çizimleri keskinleştir", 0);
-        player.click("Yazıları yumuşat", 0);
-        player.click("Tam ekran (F11 ya da Alt+Enter)", 0);
+        player.click("Smooth 3D textures", 0);
+        player.click("Sharpen people and drawings", 0);
+        player.click("Smooth text", 0);
+        player.click("Full screen (F11 or Alt+Enter)", 0);
         assert!(player.settings.soft && !player.settings.sharp && player.settings.text && player.settings.full);
-        player.click("değiştir", 0);
-        player.click("vazgeç", 0);
+        player.click("change", 0);
+        player.click("cancel", 0);
         assert_eq!(player.page.waiting, None);
-        player.click("Varsayılana dön", 0);
+        player.click("Back to the defaults", 0);
         assert!(player.settings.full && !player.settings.soft && player.settings.sharp && !player.settings.text && !player.closed);
-        player.click("English", 0);
         assert!(player.settings.english);
-        player.click("Kapat (F1)", 0);
+        player.click("Türkçe", 0);
+        assert!(!player.settings.english);
+        player.click("Close (F1)", 0);
         assert!(player.closed && !player.page.quits);
-        player.click("Oyundan çık", 0);
+        player.click("Quit the game", 0);
         assert!(player.page.quits);
     }
 }
