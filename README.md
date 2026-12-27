@@ -1,14 +1,15 @@
 # Hotel Dusk: Room 215 Recompiled
 
-An unofficial PC version of the Nintendo DS game *Hotel Dusk: Room 215*. It is
-a static recompilation: the ARM9 code of the game is translated to C and
-compiled for the PC, and a runtime written in Rust does what the console did.
+An unofficial PC and Android version of the Nintendo DS game *Hotel Dusk: Room
+215*. It is a static recompilation: the ARM9 code of the game is translated to C
+and compiled for your device, and a runtime written in Rust does what the
+console did.
 
 ![Kyle Hyde and Dunning talk, one on each page of the book](docs/images/talk.jpg)
 
 **There are no game files here.** You need the ROM of your own copy, and the
-game is translated on your own PC. This project is not connected with Nintendo
-or Cing.
+game is translated on your own PC or phone. This project is not connected with
+Nintendo or Cing.
 
 ## What it adds
 
@@ -18,7 +19,9 @@ or Cing.
 - **Copies of your saved games**, made before the game saves over the old one
 - **Patches**: put a translation into a folder, your ROM file stays as it is
 - Keyboard, mouse and gamepad, with keys you can change, and full screen
+- A version for Android phones and tablets
 - A button that skips a puzzle if you are stuck
+- **Achievements**, if you start the game from RecompLauncher
 
 ## How to play
 
@@ -29,6 +32,7 @@ or Cing.
    seconds longer.
 
 It needs 64-bit Windows 10 or 11. Linux and the Steam Deck have not been tried.
+For phones and tablets, see [Android](#android).
 
 The two screens are the pages of a book, as on the console: the pen works on
 the right page.
@@ -48,7 +52,8 @@ the right page.
 | Menu | F1 | Start and Select together |
 | Full screen | F11 or Alt+Enter | in the menu |
 
-The game is played with the pen. The D-pad walks, and A or R go on in a text.
+The game is played with the pen. The D-pad walks. When a text waits,
+a touch anywhere goes on, and so do A and R.
 B, X, Y and L are not used if you play right-handed.
 
 Keys, picture, sound and language can be changed in the menu. The game says at the
@@ -82,6 +87,12 @@ are in italics. The game waits while the list is open.
 
 ![The list of past dialogue over a talk between Hyde and Dunning](docs/images/dialogue.jpg)
 
+### Achievements
+
+RecompLauncher shows and keeps them, so there are none if you start the game on
+its own. A puzzle that you skip does not count. If you skip one or use fast
+forward, the launcher marks what you reach until you close the game as *Casual*.
+
 ### Saved games and patches
 
 Everything of yours is in the folder `data` next to the program: the saved games
@@ -94,6 +105,27 @@ and the settings, and two folders.
 - **`patches`** is for translations and other changes. Put `.bps` or `.ips`
   files into it and start the game. They are used in the order of their names,
   and your ROM file stays as it is. To play without a patch, take it out again.
+
+## Android
+
+It needs Android 8 or newer, a 64-bit ARM processor and a graphics chip with
+Vulkan.
+
+1. Download the `.apk` file from the releases and open it on the device. Android
+   asks if you want to allow apps from this source.
+2. Choose your ROM in the app. It is translated on the device, so the first start
+   takes longer.
+
+Play with your fingers on the right page. Next to the pages are buttons for the
+menu, past dialogue, fast forward, blowing and closing the lid.
+
+The first page of the app can also add a patch and import or export your saved
+game, for example one from the PC. The saved games are inside the app and are
+deleted with it, so export yours before you uninstall it.
+
+The language is English at first, and the menu changes it. The drawings of the
+people are not redrawn by the neural network there, because phones are too slow
+for it. It has been tried on one tablet and very few phones so far.
 
 ## What is different from the console
 
@@ -133,7 +165,8 @@ The first command writes the translated code to `generated/`, which stays on
 your PC, and the second one compiles it into the program. The release for
 players is made by `tools/package.ps1`. It contains no code of the game: the
 program translates the ROM itself and compiles it with
-[TinyCC](https://bellard.org/tcc/).
+[TinyCC](https://bellard.org/tcc/). `tools/package-android.ps1` makes the app for
+Android in the same way.
 
 | | |
 | --- | --- |
@@ -142,6 +175,7 @@ program translates the ROM itself and compiles it with
 | `crates/hd-arm` | the ARM and Thumb decoder |
 | `crates/hd-recomp` | finds the functions and translates them to C |
 | `crates/hd-runtime` | memory, graphics, sound and the rest of the console |
+| `crates/hd-android` | the app for Android around it |
 
 Tests that need the ROM read its path from the environment variable `HD_ROM`
 and skip themselves without it.

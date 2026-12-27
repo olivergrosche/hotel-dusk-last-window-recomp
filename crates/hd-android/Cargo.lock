@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "hd-android"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "cpal",
  "crc32fast",
@@ -906,11 +906,11 @@ dependencies = [
 
 [[package]]
 name = "hd-arm"
-version = "0.1.8"
+version = "0.1.9"
 
 [[package]]
 name = "hd-recomp"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "hd-arm",
  "hd-rom",
@@ -918,11 +918,11 @@ dependencies = [
 
 [[package]]
 name = "hd-rom"
-version = "0.1.8"
+version = "0.1.9"
 
 [[package]]
 name = "hd-runtime"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "cc",
  "chrono",
