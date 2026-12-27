@@ -2,6 +2,7 @@
 //! for each action, the picture, the sound and the language. Kept in a text file.
 
 use crate::pad::Button as Pad;
+use hd_runtime::settings::{GAME_LANGUAGES, GameLanguage};
 use hd_runtime::{language, say};
 use std::path::Path;
 use winit::keyboard::KeyCode;
@@ -75,6 +76,7 @@ const FULL : &str = "FULLSCREEN";
 const GAP : &str = "PAGE_GAP";
 const VOLUME : &str = "VOLUME";
 const LANGUAGE : &str = "LANGUAGE";
+const GAME_LANGUAGE : &str = "GAME_LANGUAGE";
 /// A gap between the two pages that is not wider, in pixels of the console, is
 /// drawn as a line.
 pub const THIN_GAP : u8 = 4;
@@ -231,6 +233,8 @@ pub struct Settings {
     pub volume : u8,
     /// The language of the menu.
     pub english : bool,
+    /// The language of the game itself, which reads it only when it starts.
+    pub game : GameLanguage,
 }
 
 impl Default for Settings {
@@ -245,6 +249,7 @@ impl Default for Settings {
             gap : HINGE,
             volume : 100,
             english : language::is_english(),
+            game : GameLanguage::default(),
         }
     }
 }
@@ -258,9 +263,9 @@ fn give<T : Copy>(all : &mut [T; ACTIONS], action : usize, new : T, same : impl 
 }
 
 impl Settings {
-    /// Back to the start, but the window keeps its size and the language.
+    /// Back to the start, but the window keeps its size, and the languages stay.
     pub fn reset(&mut self) {
-        *self = Settings { full : self.full, english : self.english, ..Settings::default() };
+        *self = Settings { full : self.full, english : self.english, game : self.game, ..Settings::default() };
     }
 
     pub fn key(&self, action : usize) -> Key {
@@ -324,6 +329,7 @@ impl Settings {
                 VOLUME => settings.volume = word.parse().map_or(settings.volume, |volume : u8| volume.min(100)),
                 // With everything else it stays as it is
                 LANGUAGE if ["en", "tr"].contains(&word) => settings.english = word == "en",
+                GAME_LANGUAGE => settings.game = GAME_LANGUAGES.iter().find(|(_, short, _)| *short == word).map_or(settings.game, |(game, ..)| *game),
                 _ => {}
             }
             if let Some(name) = name.strip_prefix(PAD) {
@@ -356,7 +362,8 @@ impl Settings {
         let pads = LIST.iter().zip(&self.pads).map(|((name, ..), pad)| format!("{PAD}{name} = {}\n", pad.map_or(NO_PAD.into(), |pad| format!("{pad:?}"))));
         let [soft, sharp, text, full] = [self.soft, self.sharp, self.text, self.full].map(|on| if on { "yes" } else { "no" });
         let language = if self.english { "en" } else { "tr" };
-        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n", self.gap, self.volume);
+        let game = GAME_LANGUAGES.iter().find(|(game, ..)| *game == self.game).map_or("en", |(_, short, _)| short);
+        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.volume);
         [LAYOUT.to_string()].into_iter().chain(keys).chain(pads).chain([rest]).collect()
     }
 }
@@ -426,7 +433,7 @@ mod tests {
     /// What is written is read back, also after keys have changed places.
     #[test]
     fn file() {
-        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, english : false, ..Settings::default() };
+        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, english : false, game : GameLanguage::Spanish, ..Settings::default() };
         settings.set_pad(0, Pad::RightThumb);
         settings.set_pad(3, Pad::East);
         settings.set_key(3, Key::new(KeyCode::Quote, Some('i')).unwrap());
@@ -444,6 +451,7 @@ mod tests {
         assert_eq!(Settings::read("VOLUME = -1\n").volume, 100);
         assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [HINGE, 5, HINGE, HINGE, HINGE]);
         assert_eq!(["en", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).english), [true, false, true]);
+        assert_eq!(["fr", "tr", ""].map(|word| Settings::read(&format!("GAME_LANGUAGE = {word}")).game), [GameLanguage::French, GameLanguage::English, GameLanguage::English]);
     }
 
     /// Every action has a button of its own at first, and that can also be

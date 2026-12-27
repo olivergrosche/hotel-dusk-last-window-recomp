@@ -20,6 +20,8 @@ Nintendo or Cing.
 - **Patches**: put a translation into a folder, your ROM file stays as it is
 - Keyboard, mouse and gamepad, with keys you can change, and full screen
 - A version for Android phones and tablets
+- **Five languages**: English, French, German, Italian and Spanish, all from your
+  own ROM
 - A button that skips a puzzle if you are stuck
 - **Achievements**, if you start the game from RecompLauncher
 
@@ -56,10 +58,19 @@ The game is played with the pen. The D-pad walks. When a text waits,
 a touch anywhere goes on, and so do A and R.
 B, X, Y and L are not used if you play right-handed.
 
-Keys, picture, sound and language can be changed in the menu. The game says at the
+Keys, picture, sound and languages can be changed in the menu. The game says at the
 start how it opens.
 
-![The F1 menu: keys, picture, gap between the pages, volume and language](docs/images/menu.png)
+![The F1 menu: keys, picture, gap between the pages, volume and languages](docs/images/menu.png)
+
+### Languages
+
+The European version has five languages: English, French, German, Italian and
+Spanish. Choose one under "Game language" in the F1 menu and restart the game.
+Your saved games work in all of them. The menu itself is in English or Turkish.
+
+A translation patch usually replaces the English texts, so leave the game
+language on English to see it.
 
 ### Puzzles that need more than the pen
 
@@ -123,7 +134,7 @@ The first page of the app can also add a patch and import or export your saved
 game, for example one from the PC. The saved games are inside the app and are
 deleted with it, so export yours before you uninstall it.
 
-The language is English at first, and the menu changes it. The drawings of the
+Everything is in English at first, and the menu changes that. The drawings of the
 people are not redrawn by the neural network there, because phones are too slow
 for it. It has been tried on one tablet and very few phones so far.
 

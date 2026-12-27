@@ -43,6 +43,12 @@ Oyunu RecompLauncher'dan açarsan gelirler, onları launcher gösterir ve saklar
 Atlanan bulmaca sayılmaz. Bulmaca atlarsan ya da hızlandırmayı kullanırsan,
 oyunu kapatana kadar yaptıkların launcher'da "Casual" olarak görünür.
 
+DİL
+ROM'unda oyunun İngilizcesi, Fransızcası, Almancası, İtalyancası ve
+İspanyolcası var. F1 menüsünde "Oyunun dili" satırından seç ve oyunu yeniden
+başlat. Kayıtlar hepsinde çalışır. Çeviri yaması kullanıyorsan dil çoğunlukla
+English olmalı.
+
 YAMALAR
 Çevirileri ve başka yamaları (.bps ya da .ips) data\patches klasörüne koy ve
 oyunu başlat. Adlarının sırasıyla uygulanırlar. ROM dosyan değişmez.

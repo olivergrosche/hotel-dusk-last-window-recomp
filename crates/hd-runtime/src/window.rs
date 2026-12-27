@@ -307,7 +307,7 @@ impl ApplicationHandler<Event> for Book {
         match open(events, self.settings.gap) {
             Ok((window, screen, painter)) => {
                 apply(&self.settings, &window, &screen, &self.control);
-                let menu = Menu::new(&window, self.skip.clone(), self.log.clone());
+                let menu = Menu::new(&window, self.settings.game, self.skip.clone(), self.log.clone());
                 self.open = Some((window, screen, menu));
                 self.game = self.start.take().map(|start| start(painter));
                 self.open.iter().for_each(|(window, ..)| window.request_redraw());

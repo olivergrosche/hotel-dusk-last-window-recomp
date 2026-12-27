@@ -86,13 +86,26 @@
     {
       "id": "language",
       "label": "Menu Language",
-      "help": "The language of the F1 menu. The game follows the ROM.",
+      "help": "The language of the F1 menu.",
       "choices": [
         { "label": "Same as Windows", "set": { "LANGUAGE": "auto" } },
         { "label": "English", "set": { "LANGUAGE": "en" } },
         { "label": "Türkçe", "set": { "LANGUAGE": "tr" } }
       ],
       "defaults": { "LANGUAGE": "auto" }
+    },
+    {
+      "id": "game-language",
+      "label": "Game Language",
+      "help": "All of them are in your ROM. A translation patch may need English.",
+      "choices": [
+        { "label": "English", "set": { "GAME_LANGUAGE": "en" } },
+        { "label": "Français", "set": { "GAME_LANGUAGE": "fr" } },
+        { "label": "Deutsch", "set": { "GAME_LANGUAGE": "de" } },
+        { "label": "Italiano", "set": { "GAME_LANGUAGE": "it" } },
+        { "label": "Español", "set": { "GAME_LANGUAGE": "es" } }
+      ],
+      "defaults": { "GAME_LANGUAGE": "en" }
     }
   ],
   "saves": ["{data}/*.sav"],

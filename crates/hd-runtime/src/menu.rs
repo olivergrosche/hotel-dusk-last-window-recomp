@@ -10,6 +10,7 @@ use egui_winit::State;
 use hd_runtime::dialogue::Log;
 use hd_runtime::puzzle::SkipButton;
 use hd_runtime::say;
+use hd_runtime::settings::{GAME_LANGUAGES, GameLanguage};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -64,6 +65,8 @@ enum Device {
 /// What the menu shows besides the settings.
 #[derive(Default)]
 struct Page {
+    /// The language in which the game was started.
+    started : GameLanguage,
     /// What was said, and whether that is shown instead of the settings.
     log : Log,
     shows_log : bool,
@@ -81,15 +84,16 @@ struct Page {
 }
 
 impl Menu {
-    pub fn new(window : &Window, skip : Arc<SkipButton>, log : Log) -> Menu {
+    /// `started` is the language in which the game starts now.
+    pub fn new(window : &Window, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
         let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, None);
-        Menu { is_open : false, hint_start : None, is_known : false, page : Page { skip, log, ..Page::default() }, state }
+        Menu { is_open : false, hint_start : None, is_known : false, page : Page { started, skip, log, ..Page::default() }, state }
     }
 
     pub fn set_open(&mut self, open : bool) {
         self.is_open = open;
         self.is_known = true;
-        self.page = Page { device : self.page.device, skip : self.page.skip.clone(), log : self.page.log.clone(), ..Page::default() };
+        self.page = Page { started : self.page.started, device : self.page.device, skip : self.page.skip.clone(), log : self.page.log.clone(), ..Page::default() };
     }
 
     /// Opens the list of what was said, or closes it. While the settings are
@@ -313,10 +317,26 @@ impl Page {
                 ui.add(Slider::new(&mut settings.volume, 0..=100).prefix(say!("%", "")).suffix(say!("", "%")));
             });
             ui.horizontal(|ui| {
-                ui.label("Dil / Language");
+                ui.label("Menü dili / Menu language");
                 ui.radio_value(&mut settings.english, false, "Türkçe");
                 ui.radio_value(&mut settings.english, true, "English");
             });
+            ui.horizontal(|ui| {
+                ui.label(say!("Oyunun dili", "Game language"));
+                for (game, _, name) in GAME_LANGUAGES {
+                    ui.radio_value(&mut settings.game, game, name);
+                }
+                if settings.game == self.started {
+                    ui.weak(say!("Yeniden başlatınca değişir", "Changes after a restart"));
+                }
+            });
+            if let Some((.., name)) = GAME_LANGUAGES.iter().find(|(game, ..)| *game == settings.game && *game != self.started) {
+                // Otherwise it looks as if nothing had happened
+                ui.colored_label(ui.visuals().warn_fg_color, say!(
+                    "{name} için oyunu kaydet, kapat ve yeniden aç. O zamana kadar dil aynı kalır.",
+                    "For {name}, save your game, quit and start it again. Until then the language stays the same."
+                ));
+            }
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -533,6 +553,20 @@ mod tests {
         assert!(player.closed);
     }
 
+    /// Another language needs a restart, and the menu says so until the player
+    /// takes the old one again.
+    #[test]
+    fn language_after_a_restart() {
+        let mut player = Player { page : Page { started : GameLanguage::German, ..Page::default() }, ..Player::default() };
+        player.settings.game = GameLanguage::German;
+        let mut says = |choice : &str| {
+            player.click(choice, 0);
+            let texts = player.look(vec![]);
+            ["For Italiano, save your game", "Changes after"].map(|start| texts.iter().any(|(text, _)| text.starts_with(start)))
+        };
+        assert_eq!([says("Italiano"), says("Deutsch")], [[true, false], [false, true]]);
+    }
+
     /// The other buttons do what they say.
     #[test]
     fn other_buttons() {
@@ -550,6 +584,8 @@ mod tests {
         assert!(player.settings.english);
         player.click("Türkçe", 0);
         assert!(!player.settings.english);
+        player.click("Français", 0);
+        assert_eq!(player.settings.game, GameLanguage::French);
         player.click("Close (F1)", 0);
         assert!(player.closed && !player.page.quits);
         player.click("Quit the game", 0);

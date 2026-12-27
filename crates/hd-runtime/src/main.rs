@@ -22,6 +22,7 @@ mod window;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
+use hd_runtime::settings::GameLanguage;
 use hd_runtime::video::{Input, Output, Player};
 use hd_runtime::{Card, Cpu, Memory, Save, SoundOutput, call, language, library, report, say, settings};
 use std::path::{Path, PathBuf};
@@ -76,19 +77,24 @@ fn run(mut args : Vec<String>) -> Result<(), String> {
             let (speaker, _stream) = speaker.unzip();
             let sound = both(speaker, sound);
             let settings = settings_file(&path)?;
+            let language = controls::Settings::open(&settings).game;
             let (skip, log) = (Arc::<SkipButton>::default(), Log::default());
             let shared = (skip.clone(), log.clone());
-            window::run(settings, control, skip, log, move |output, player, painter| start(&path, None, Some((output, player)), Some(painter), sound, shared))
+            window::run(settings, control, skip, log, move |output, player, painter| start(&path, language, None, Some((output, player, Some(painter))), sound, shared))
         }
         // The run stops when the last frame begins to be shown
         Some(frames) => {
-            let picture = args.get(2).cloned().map(|file| -> (Output, Player) { (window::save_picture(file, frames.saturating_sub(1)), Box::new(Input::default)) });
+            let picture = args.get(2).cloned().map(|file| -> Screen { (window::save_picture(file, frames.saturating_sub(1)), Box::new(Input::default), None) });
             // Without a window the processor draws, so that every PC gives
             // the same picture
-            start(&path, Some(frames), picture, None, sound, Default::default())
+            start(&path, GameLanguage::English, Some(frames), picture, sound, Default::default())
         }
     }
 }
+
+/// Gets the pictures, plays, and draws the 3D scenes. Without the last one the
+/// processor draws them.
+type Screen = (Output, Player, Option<Painter>);
 
 /// The program for players, see the feature in Cargo.toml.
 const PACKAGE : bool = cfg!(feature = "package");
@@ -156,9 +162,9 @@ fn both(speaker : Option<SoundOutput>, file : Option<SoundOutput>) -> Option<Sou
 /// Runs the game. Its code is part of the program, or it is made now.
 fn start(
     path : &Path,
+    language : GameLanguage,
     frames : Option<u32>,
-    output : Option<(Output, Player)>,
-    painter : Option<Painter>,
+    output : Option<Screen>,
     sound : Option<SoundOutput>,
     shared : (Arc<SkipButton>, Log),
 ) -> Result<(), String> {
@@ -168,7 +174,7 @@ fn start(
     }
     let save = save_file(path)?;
     let copies = save.with_file_name("backups");
-    boot(rom, Save::open(save)?.with_copies(copies), frames, output, painter, sound, shared)
+    boot(rom, Save::open(save)?.with_copies(copies), language, frames, output, sound, shared)
 }
 
 /// Fills memory the way the console does before it starts a game, then runs
@@ -176,9 +182,9 @@ fn start(
 fn boot(
     rom : Vec<u8>,
     save : Save,
+    language : GameLanguage,
     frames : Option<u32>,
-    output : Option<(Output, Player)>,
-    painter : Option<Painter>,
+    output : Option<Screen>,
     sound : Option<SoundOutput>,
     (skip, log) : (Arc<SkipButton>, Log),
 ) -> Result<(), String> {
@@ -190,7 +196,7 @@ fn boot(
     mem.load(header.ram_address, arm9);
     mem.load(0x027F_FE00, rom.get(..HEADER_SIZE).ok_or("dosya header için çok kısa")?);
     mem.write16(0x027F_FC40, 1); // started from a cartridge
-    settings::write(&mut mem);
+    settings::write(&mut mem, language);
     mem.io.card = Card::new(rom);
     mem.arm7.save = save;
     // The game compares this with what the card answers later
@@ -199,11 +205,11 @@ fn boot(
     }
     mem.io.verbose = true;
     mem.io.frame_limit = frames;
-    if let Some((output, player)) = output {
+    if let Some((output, player, painter)) = output {
         mem.video.set_output(output, player);
+        mem.video.studio.set_painter(painter);
     }
     mem.video.set_scene_started(Box::new(window::scene_started));
-    mem.video.studio.set_painter(painter);
     // Without a window everything happens one after the other
     if frames.is_none() {
         mem.video.studio.work_apart();

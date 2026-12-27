@@ -27,7 +27,7 @@ fn game_converts_touch_positions() {
     };
     let mut mem = Memory::default();
     mem.load(0x0200_4000, &arm9);
-    settings::write(&mut mem);
+    settings::write(&mut mem, settings::GameLanguage::English);
     let run = |mem: &mut Memory, function, arguments: [u32; 2]| {
         let mut cpu = Cpu::default();
         cpu.r[13] = 0x0200_1000;

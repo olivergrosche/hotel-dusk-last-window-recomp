@@ -43,6 +43,11 @@ Start the game from RecompLauncher to get them. The launcher shows and keeps
 them. A skipped puzzle does not count. If you skip one or use fast forward,
 the launcher marks what you reach until you close the game as Casual.
 
+LANGUAGES
+Your ROM has the game in English, French, German, Italian and Spanish. Choose
+"Game language" in the F1 menu and start the game again. Saved games work in
+all of them. A translation patch usually needs English.
+
 PATCHES
 Put translations and other patches (.bps or .ips) into data\patches and start
 the game. They are used in the order of their names. Your ROM stays as it is.
