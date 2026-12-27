@@ -24,6 +24,8 @@ pub type Pen = Option<(u8, u8)>;
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Input {
     pub pen : Pen,
+    /// Something presses on the window, also beside the touch screen.
+    pub touched : bool,
     /// A bit for each pressed button: in the order of KEYINPUT (GBATEK, "GBA
     /// Keypad Input"), then X and Y.
     pub buttons : u16,
@@ -130,7 +132,7 @@ pub fn line_started(mem : &mut Memory, line : usize) {
         artist::finish_picture(mem);
         mem.video.capture = None;
         let input = mem.video.player.as_mut().map(|player| player()).unwrap_or_default();
-        mem.video.input = input;
+        mem.video.input = mem.tap.note(input, mem.io.frame);
         mem.io.show_buttons(mem.video.input.buttons);
         arm7::show_buttons(mem);
     } else if line == SCENE_START {

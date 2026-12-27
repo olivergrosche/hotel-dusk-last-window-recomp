@@ -546,7 +546,7 @@ impl Book {
             pen(x, y, self.settings.gap)
         }));
         let mut shared = self.shared.0.lock().unwrap();
-        shared.input = Input { pen, ..input(&held) };
+        shared.input = Input { pen, touched : !self.fingers.is_empty(), ..input(&held) };
         shared.paused = menu.is_open;
         self.control.fast.store(shared.input.fast, Relaxed);
         self.shared.1.notify_one();

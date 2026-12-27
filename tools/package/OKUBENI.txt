@@ -25,7 +25,8 @@ Konuşma geçmişi    H                   menüden seçilir ya da açılır
 Menü               F1                  Start ve Select birlikte
 Tam ekran          F11 / Alt+Enter     menüden
 
-Oyun kalemle oynanır. Yön tuşları yürütür, A ya da R yazıyı ilerletir.
+Oyun kalemle oynanır. Yön tuşları yürütür. Yazı beklerken herhangi bir
+yere dokunmak yazıyı ilerletir, A ve R de aynı işi görür.
 Sağ elle oynarken B, X, Y ve L kullanılmaz.
 
 KALEMİN YETMEDİĞİ BULMACALAR

@@ -27,6 +27,7 @@ mod raster;
 pub mod report;
 pub mod settings;
 mod system;
+mod tap;
 mod threads;
 mod timers;
 pub mod video;

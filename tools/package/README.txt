@@ -25,7 +25,8 @@ Past dialogue      H                   choose one, or use the menu
 Menu               F1                  Start and Select together
 Full screen        F11 / Alt+Enter     in the menu
 
-The game is played with the pen. The D-pad walks, and A or R go on in a text.
+The game is played with the pen. The D-pad walks. When a text waits,
+a touch anywhere goes on, and so do A and R.
 B, X, Y and L are not used if you play right-handed.
 
 PUZZLES THAT NEED MORE THAN THE PEN

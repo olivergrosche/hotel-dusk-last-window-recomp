@@ -72,6 +72,9 @@ IMPORT(void, process_ran, (Cpu *cpu, Memory *mem))
 /* Called before the game fills a box with text. */
 IMPORT(void, box_filled, (const Cpu *cpu, Memory *mem))
 
+/* Called after the game looked whether the pen is on the arrow under a text. */
+IMPORT(void, arrow_checked, (Cpu *cpu, Memory *mem))
+
 /* Called before the game goes on with the story of a save. */
 IMPORT(void, save_loaded, (const Cpu *cpu, Memory *mem))
 

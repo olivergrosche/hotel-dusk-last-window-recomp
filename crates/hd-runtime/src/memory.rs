@@ -6,6 +6,7 @@ use crate::io::{Io, VRAMCNT, VRAMCNT_END};
 use crate::overlays::Overlays;
 use crate::dialogue::Log;
 use crate::puzzle::Puzzle;
+use crate::tap::Tap;
 use crate::threads::Threads;
 use crate::video::Video;
 use crate::vram::{Vram, cpu_area};
@@ -48,6 +49,7 @@ pub struct Memory {
     pub overlays : Overlays,
     pub puzzle : Puzzle,
     pub dialogue : Log,
+    pub tap : Tap,
     pub achievements : Achievements,
 }
 
@@ -73,6 +75,7 @@ impl Default for Memory {
             overlays : Overlays::new(),
             puzzle : Puzzle::default(),
             dialogue : Log::default(),
+            tap : Tap::default(),
             achievements : Achievements::default(),
         }
     }
