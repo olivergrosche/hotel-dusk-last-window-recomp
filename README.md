@@ -144,7 +144,8 @@ for it. It has been tried on one tablet and very few phones so far.
 - The drawings of the people and other 2D pictures are redrawn for large screens
   by a small neural network from
   [Anime4K](https://github.com/bloc97/Anime4K). A graphics card that is too slow
-  for it gets a simpler method by itself.
+  for it gets a simpler method by itself, and the better one again when it is no
+  longer busy.
 - The F1 menu has a switch for that ("Sharpen people and drawings"), and two more
   that are off at first: smooth text, and smooth textures in the 3D scenes.
 - The gap between the two pages is as wide as the hinge of the console, so that the

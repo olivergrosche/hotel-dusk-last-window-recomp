@@ -79,6 +79,8 @@ pub struct Large {
     pub largest : u32,
     /// How long the graphics card needs for the window, if that is known.
     pub window_time : Option<Duration>,
+    /// The player came back to the window, maybe from another game.
+    pub is_back : bool,
     /// This much is always spared.
     pub least : Spared,
     /// The large pictures, by their number in `Origins`.
@@ -144,26 +146,46 @@ const STEPS : [(u32, Spared); 7] = [
     (3, Spared::Lines),
     (2, Spared::Lines),
 ];
-/// After so many good pictures in a row the last step is taken back. If that was
-/// wrong, the next time needs twice as many.
-const GOOD : u32 = 600;
+/// So many pictures of those watched may be late while a step is taken back.
+const A_FEW : u32 = 2;
+/// A step is taken back after so many good pictures. If it was too much, the
+/// next try needs twice as many. A graphics card that also draws the small
+/// pictures is a fast one, and only something else keeps it busy for a while.
+const GOOD : u32 = 60;
+const GOOD_IF_SLOW : u32 = 600;
+/// But never more than these, which are five minutes.
+const MOST_GOOD : u32 = 18_000;
 
 /// Makes the large pictures less work if the graphics card is too slow for them.
 struct Pace {
     step : usize,
     pictures : u32,
     late : u32,
+    /// Those that were not fast enough for more work.
+    not_fast : u32,
     good : u32,
-    good_needed : u32,
+    /// How many good pictures it takes to go back to each step, now and at first.
+    needed : [u32; STEPS.len()],
+    needed_first : u32,
 }
 
 impl Default for Pace {
     fn default() -> Pace {
-        Pace { step : 0, pictures : 0, late : 0, good : 0, good_needed : GOOD }
+        Pace::new(0, GOOD)
     }
 }
 
 impl Pace {
+    fn new(step : usize, needed_first : u32) -> Pace {
+        Pace { step, pictures : 0, late : 0, not_fast : 0, good : 0, needed : [needed_first; STEPS.len()], needed_first }
+    }
+
+    /// Forgets what was too much: something else may have kept the graphics card
+    /// busy, and that is over now.
+    fn forgive(&mut self) {
+        self.needed.fill(self.needed_first);
+    }
+
     /// The game had to wait for a picture.
     fn waited(&mut self, time : Duration) {
         self.saw(time > LONG_WAIT, time <= LONG_WAIT);
@@ -179,18 +201,21 @@ impl Pace {
     fn saw(&mut self, late : bool, could_do_more : bool) {
         self.pictures += 1;
         self.late += late as u32;
-        self.good = if could_do_more { self.good + 1 } else { 0 };
-        if self.pictures == WATCHED {
-            if self.late >= TOO_MANY && self.step + 1 < STEPS.len() {
-                self.step += 1;
-            }
-            (self.pictures, self.late) = (0, 0);
+        self.not_fast += !could_do_more as u32;
+        if self.pictures < WATCHED {
+            return;
         }
-        if self.good == self.good_needed && self.step > 0 {
+        self.good = if self.not_fast <= A_FEW { self.good + WATCHED } else { 0 };
+        if self.late >= TOO_MANY && self.step + 1 < STEPS.len() {
+            self.needed[self.step] = (2 * self.needed[self.step]).min(MOST_GOOD);
+            self.step += 1;
+        } else if self.step > 0 && self.good >= self.needed[self.step - 1] {
+            // This step was not too much after all
+            self.needed[self.step] = self.needed_first;
             self.step -= 1;
             self.good = 0;
-            self.good_needed *= 2;
         }
+        (self.pictures, self.late, self.not_fast) = (0, 0, 0);
     }
 }
 
@@ -298,7 +323,7 @@ impl Painter {
             large_targets : None,
             shared,
             // Who cannot do the small pictures begins with little work and gets more
-            pace : Pace { step : if draws_small { 0 } else { STEPS.len() - 1 }, ..Pace::default() },
+            pace : if draws_small { Pace::default() } else { Pace::new(STEPS.len() - 1, GOOD_IF_SLOW) },
             settings : buffer(&device, 32, BufferUsages::UNIFORM),
             memory : buffer(&device, MEMORY_SIZE, BufferUsages::STORAGE),
             lists : [0; 2].map(|_| buffer(&device, 0x1_0000, BufferUsages::STORAGE)),
@@ -369,8 +394,11 @@ impl Painter {
     }
 
     /// Tells the window what the graphics card does not have to do.
-    fn spare(&self) {
+    fn spare(&mut self) {
         let mut shared = self.shared.lock().unwrap();
+        if std::mem::take(&mut shared.is_back) {
+            self.pace.forgive();
+        }
         let (scale, step) = STEPS[self.pace.step];
         shared.spared = if step < shared.least { shared.least } else { step };
         shared.largest = scale;
@@ -905,19 +933,41 @@ pub mod tests {
         }
     }
 
+    /// `late` of every ten pictures come late. Returns the step after that.
+    fn watch(pace : &mut Pace, late : u32, pictures : u32) -> usize {
+        (0..pictures).for_each(|n| pace.waited(if n % WATCHED < late { 2 * LONG_WAIT } else { LONG_WAIT }));
+        pace.step
+    }
+
     /// Only a graphics card that is late again and again gets less work. It gets
-    /// more again after a while, and after a second failure only much later.
+    /// more again after a while, also if a few pictures are late, and after a
+    /// second failure only later.
     #[test]
     fn slow_card_gets_less_work() {
         let mut pace = Pace::default();
-        let mut watch = |late : u32, pictures : u32| {
-            (0..pictures).for_each(|n| pace.waited(if n % WATCHED < late { 2 * LONG_WAIT } else { LONG_WAIT }));
-            pace.step
-        };
+        let mut watch = |late, pictures| watch(&mut pace, late, pictures);
         assert_eq!([watch(TOO_MANY - 1, WATCHED), watch(TOO_MANY, WATCHED)], [0, 1]);
-        assert_eq!([watch(0, GOOD - WATCHED), watch(0, WATCHED)], [1, 0]);
-        assert_eq!([watch(WATCHED, WATCHED), watch(0, GOOD), watch(0, GOOD)], [1, 1, 0]);
-        assert_eq!(watch(WATCHED, 9 * WATCHED), STEPS.len() - 1);
+        assert_eq!([watch(A_FEW, 2 * GOOD - WATCHED), watch(A_FEW, WATCHED)], [1, 0]);
+        assert_eq!([watch(WATCHED, WATCHED), watch(0, 4 * GOOD - WATCHED), watch(0, WATCHED)], [1, 1, 0]);
+        assert_eq!([watch(WATCHED, 9 * WATCHED), watch(A_FEW + 1, 100 * GOOD)], [STEPS.len() - 1; 2]);
+    }
+
+    /// Another game kept the graphics card busy and was closed. The best pictures
+    /// are back after a quarter of a minute, however long that took.
+    #[test]
+    fn everything_comes_back() {
+        const SECOND : u32 = 60;
+        let mut pace = Pace::default();
+        assert_eq!(watch(&mut pace, WATCHED, 7 * WATCHED), STEPS.len() - 1);
+        assert_eq!(watch(&mut pace, 0, 15 * SECOND), 0);
+        // For half an hour every try to do more is too much
+        for _ in 0..30 * 60 * SECOND / WATCHED {
+            let late = if pace.step < STEPS.len() - 1 { WATCHED } else { 0 };
+            watch(&mut pace, late, WATCHED);
+        }
+        assert_eq!(pace.needed[STEPS.len() - 2], MOST_GOOD);
+        pace.forgive();
+        assert_eq!(watch(&mut pace, 0, 15 * SECOND), 0);
     }
 
     /// If the processor draws the small pictures, only a graphics card that has much
@@ -926,7 +976,7 @@ pub mod tests {
     fn work_by_the_clock() {
         let last = STEPS.len() - 1;
         let step = |time : Option<Duration>| {
-            let mut pace = Pace { step : last - 1, ..Pace::default() };
+            let mut pace = Pace::new(last - 1, GOOD);
             (0..GOOD).for_each(|_| pace.worked(time));
             pace.step
         };

@@ -219,6 +219,12 @@ impl Screen {
         (shared.soft, shared.sharp, shared.text) = (soft, sharp, text);
     }
 
+    /// The player came back to the window, so a graphics card that was too slow
+    /// may be free again.
+    pub fn come_back(&self) {
+        self.shared.lock().unwrap().is_back = true;
+    }
+
     /// The window has another size now. It is 0 while the window is minimized.
     pub fn resize(&mut self, width : u32, height : u32) {
         if width > 0 && height > 0 {

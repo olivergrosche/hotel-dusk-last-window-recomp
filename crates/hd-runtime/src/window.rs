@@ -442,6 +442,7 @@ impl ApplicationHandler<Event> for Book {
                     }
                 }
             }
+            WindowEvent::Focused(true) => self.open.iter().for_each(|(_, screen, _)| screen.come_back()),
             // Other windows get to know when the keys go up
             WindowEvent::Focused(false) => {
                 self.fingers.clear();
