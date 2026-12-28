@@ -31,8 +31,8 @@ Cing.
 
 ## How to play
 
-There are no downloads yet: the app for Android still has to be tried on a tablet. Until
-then see [Building it](#building-it).
+The downloads for Windows and Android are on the
+[page of the releases](https://github.com/olivergrosche/hotel-dusk-last-window-recomp/releases).
 
 You need the **European version** of a game as an `.nds` or `.zip` file. Other
 versions do not work.
