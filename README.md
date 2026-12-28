@@ -14,12 +14,11 @@ look at the original, too.
 translated on your own PC or phone. This project is not connected with Nintendo or
 Cing.
 
-![Kyle Hyde and Dunning talk, one on each page of the book](docs/images/talk.jpg)
-
 ## What it adds
 
 - Sharper people and drawings, and 3D scenes in the size of the window
 - **Fast forward**, up to three times the usual speed
+- **Texts at once** instead of letter by letter, if you want
 - **Past dialogue**: read again what people said
 - A button that **skips a puzzle** if you are stuck
 - **Copies of your saved games**, made before the game saves over the old one
@@ -50,8 +49,7 @@ button for the other one.
 **Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
 your ROMs. Play with your fingers on the right page; the buttons are next to the
 pages, and "Fast" stays on until you touch it again. The saved games are inside the
-app and are deleted with it, so export yours
-before you uninstall it.
+app and are deleted with it, so export yours before you uninstall it.
 
 The two screens are the pages of a book, as on the console: the pen works on the right
 page.
@@ -66,7 +64,7 @@ page.
 | START, SELECT | Enter, left Shift | Start, Select |
 | Close the lid | Space | LT |
 | Mic sound (blowing) | M | R3 |
-| Fast forward | hold Tab | choose a button in the menu |
+| Fast forward | hold Tab | choose a button in the menu, then hold it |
 | Past dialogue | H | choose a button, or open it from the menu |
 | Menu | F1 | Start and Select together |
 | Full screen | F11 or Alt+Enter | in the menu |
@@ -109,21 +107,11 @@ stops, please open an issue with `data/error.log` and say where you were.
 - The F1 menu has a switch for that ("Sharpen people and drawings"), and two more
   that are off at first: smooth text, and smooth textures in the 3D scenes.
 - The two pages are next to each other. The menu can move them apart, up to the width
-  of the hinge of the console: then the pictures that cover both pages line up.
+  of the hinge of the console: then the pictures that cover both pages line up. It can
+  also make them smaller or, on Android, larger, with the buttons on them.
 - The camera stands still where it shook a little on the console, and people leave
   no trail when they walk.
 - The text, the puzzles and the usual speed are the same.
-
-The reception desk, with the default settings:
-
-![A closer look at the reception desk: Hyde on the left page, the desk in 3D on the right one](docs/images/counter.jpg)
-
-The same picture without and with the sharper drawings, enlarged from a window of
-1920x1080:
-
-| Off | On |
-| --- | --- |
-| ![Hyde's face with visible pixels](docs/images/drawings-off.png) | ![Hyde's face with smooth lines](docs/images/drawings-on.png) |
 
 ## Building it
 
