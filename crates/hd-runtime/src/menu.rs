@@ -194,6 +194,8 @@ impl Menu {
                 let middle = Pos2::new(spot.middle.0, spot.middle.1) / scale;
                 let size = vec2(spot.half.0, spot.half.1) * 1.9 / scale;
                 let painter = ui.ctx().layer_painter(LayerId::background());
+                // Dark below, for when it lies on a white page
+                painter.rect_filled(Rect::from_center_size(middle, size), size.y * 0.2, Color32::from_black_alpha(140));
                 painter.rect_filled(Rect::from_center_size(middle, size), size.y * 0.2, Color32::from_white_alpha(light));
                 painter.text(middle, Align2::CENTER_CENTER, spot.button.label(), FontId::proportional(size.x * 0.24), Color32::from_white_alpha(200));
             }
