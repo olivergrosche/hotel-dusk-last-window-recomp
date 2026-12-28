@@ -14,6 +14,7 @@ pub enum Button {
     Log,
     /// SELECT, with which Last Window shows the last message again.
     Again,
+    /// A switch: it stays on until it is touched again.
     Fast,
     Blow,
     Lid,
@@ -32,9 +33,8 @@ impl Button {
     /// What it does as long as it is held.
     pub fn action(self) -> Option<Action> {
         match self {
-            Button::Menu | Button::Log => None,
+            Button::Menu | Button::Log | Button::Fast => None,
                     Button::Again => Some(Action::Button(1 << 2)),
-            Button::Fast => Some(Action::Fast),
             Button::Blow => Some(Action::Blow),
             Button::Lid => Some(Action::Lid),
         }

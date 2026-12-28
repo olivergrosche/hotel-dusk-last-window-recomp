@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 /// Samples in the queue when it begins to play, about 60 ms: some pictures
 /// take longer than others, on phones even more. This is also how late the
 /// sound is.
-const START : usize = SAMPLE_RATE as usize * if cfg!(target_os = "android") { 90 } else { 60 } / 1000;
+const START : usize = SAMPLE_RATE as usize * if cfg!(target_os = "android") { 130 } else { 60 } / 1000;
 
-/// The queue may grow to this many samples, about 150 ms.
-const FULL : usize = SAMPLE_RATE as usize * 150 / 1000;
+/// The queue may grow to this many samples, about 150 ms, or 300 on phones.
+const FULL : usize = SAMPLE_RATE as usize * if cfg!(target_os = "android") { 300 } else { 150 } / 1000;
 /// The same while the game runs faster, when it is always longer.
 const FAST_FULL : usize = 3 * FULL;
 /// While the game runs faster, so much of its sound is played as it is, about

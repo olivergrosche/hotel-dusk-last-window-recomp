@@ -39,8 +39,9 @@ const LINE_COLOR : u32 = 0x20_2020;
 const FRAME_TIME : Duration = Duration::from_nanos(16_715_113);
 
 /// The game makes up for a delay up to this by a few faster pictures, because
-/// the speakers do not wait for it. A longer one is only a pause.
-const MAX_LATE : Duration = Duration::from_millis(50);
+/// the speakers do not wait for it. A longer one is only a pause. Less than what
+/// the queue of the speakers holds: otherwise each delay would make it shorter.
+const MAX_LATE : Duration = Duration::from_millis(if cfg!(target_os = "android") { 100 } else { 50 });
 
 /// The pixel of the console at a place in the book: which screen, x and y.
 /// None in the gap between the pages, which is `gap` pixels wide.
@@ -241,6 +242,7 @@ pub fn run(
         mouse : None,
         fingers : Vec::new(),
         pushed : Vec::new(),
+        is_fast : false,
         keys : Vec::new(),
         pads : Vec::new(),
         stale : Vec::new(),
@@ -282,6 +284,8 @@ struct Book {
     fingers : Vec<(Finger, PhysicalPosition<f64>)>,
     /// The fingers that hold a button on the screen. They are not pens.
     pushed : Vec<(u64, Button)>,
+    /// The switch on the screen is on.
+    is_fast : bool,
     /// The keys that are held.
     keys : Vec<KeyCode>,
     /// The same for the gamepad.
@@ -387,7 +391,8 @@ impl ApplicationHandler<Event> for Book {
                     false if self.is_dark => Some(menu.note(window, &say!("Oyun hazırlanıyor...", "Getting the game ready..." | "Das Spiel wird vorbereitet …"))),
                     false if HAS_BUTTONS => {
                         let size = window.inner_size();
-                        let pushed : Vec<_> = self.pushed.iter().map(|(_, button)| *button).collect();
+                        let pushed = self.pushed.iter().map(|(_, button)| *button).filter(|button| *button != Button::Fast);
+                        let pushed : Vec<_> = pushed.chain(self.is_fast.then_some(Button::Fast)).collect();
                         Some(menu.buttons(window, &buttons::spots(self.title, (size.width, size.height), screen.place()), &pushed))
                     }
                     false => menu.hint(window)
@@ -422,7 +427,10 @@ impl ApplicationHandler<Event> for Book {
                     match buttons::at(&spots, touch.location.cast::<f32>().into()) {
                         Some(Button::Menu) => menu.set_open(true),
                         Some(Button::Log) => menu.toggle_log(),
-                        Some(button) => self.pushed.push((touch.id, button)),
+                        Some(button) => {
+                            self.is_fast ^= button == Button::Fast;
+                            self.pushed.push((touch.id, button));
+                        }
                         None => {}
                     }
                 }
@@ -548,6 +556,7 @@ impl Book {
         let pads : Vec<Pad> = self.pads.iter().copied().filter(|pad| !self.stale.contains(pad)).collect();
         let mut held = held(&self.settings, &self.keys, &pads);
         held.extend(self.pushed.iter().filter_map(|(_, button)| button.action()));
+        held.extend(self.is_fast.then_some(Action::Fast));
         self.mouse.into_iter().for_each(|mouse| follow(&mut self.fingers, &held, mouse));
         let place = screen.place();
         let pen = middle(self.fingers.iter().filter_map(|(_, at)| {
@@ -670,7 +679,11 @@ fn in_book(at : PhysicalPosition<f64>, place : Place) -> (f32, f32) {
 /// is open, and says what the player does.
 fn player(shared : Link) -> Player {
     let mut next = Instant::now();
+    #[cfg(target_os = "android")]
+    let mut begin = Instant::now();
     Box::new(move || {
+        #[cfg(target_os = "android")]
+        crate::android::worked(begin.elapsed(), FRAME_TIME * 3 / 4);
         let is_fast = shared.0.lock().unwrap().input.fast;
         next += if is_fast { FRAME_TIME / FAST } else { FRAME_TIME };
         let now = Instant::now();
@@ -680,7 +693,10 @@ fn player(shared : Link) -> Player {
         }
         std::thread::sleep(next.saturating_duration_since(now));
         let (shared, wake) = &*shared;
-        Input { late, ..wake.wait_while(shared.lock().unwrap(), |shared| shared.paused).unwrap().input }
+        let input = wake.wait_while(shared.lock().unwrap(), |shared| shared.paused).unwrap().input;
+        #[cfg(target_os = "android")]
+        (begin = Instant::now());
+        Input { late, ..input }
     })
 }
 

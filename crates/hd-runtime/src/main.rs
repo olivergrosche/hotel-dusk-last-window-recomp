@@ -228,7 +228,10 @@ fn boot(
     mem.video.set_scene_started(Box::new(window::scene_started));
     // Without a window everything happens one after the other
     if frames.is_none() {
-        mem.video.studio.work_apart();
+        #[cfg(target_os = "android")]
+        mem.video.studio.work_apart(android::help_game);
+        #[cfg(not(target_os = "android"))]
+        mem.video.studio.work_apart(|| {});
     }
     mem.puzzle.button = skip;
     mem.dialogue = log;

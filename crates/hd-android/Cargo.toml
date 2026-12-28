@@ -34,6 +34,7 @@ egui-wgpu = { version = "0.38", default-features = false }
 cpal = "0.18"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 crc32fast = "1"
+libc = "0.2"
 
 [profile.release]
 panic = "unwind"

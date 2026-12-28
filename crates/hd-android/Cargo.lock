@@ -899,6 +899,7 @@ dependencies = [
  "hd-recomp",
  "hd-rom",
  "hd-runtime",
+ "libc",
  "wgpu",
  "winit",
  "zip",

@@ -4,8 +4,9 @@
 
 use crate::pad::source;
 use crate::window;
-use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::ffi::{CString, c_int, c_void};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 use winit::event::TouchPhase;
 use winit::platform::android::activity::AndroidApp;
 
@@ -16,17 +17,80 @@ pub fn app() -> AndroidApp {
     APP.get().expect("android_main comes first").clone()
 }
 
-unsafe extern "C" {
-    /// man 2 setpriority. On Linux `which` 0 and `who` 0 mean this thread.
-    fn setpriority(which : i32, who : u32, priority : i32) -> i32;
-}
-
 /// This thread is more important than others: like THREAD_PRIORITY_URGENT_DISPLAY
 /// of android.os.Process.
 pub fn hurry() {
     // Without the permission everything stays as it was
     // SAFETY: only numbers
-    unsafe { setpriority(0, 0, -8) };
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) };
+}
+
+/// Threads that make the pictures of the game.
+static WORKERS : Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// For a thread that helps the game.
+pub fn help_game() {
+    hurry();
+    // SAFETY: a plain system call
+    WORKERS.lock().unwrap().push(unsafe { libc::gettid() });
+}
+
+/// Tells the system how long the game worked for a picture, so that it makes the
+/// cores fast enough. Otherwise it sees threads that often wait, and saves
+/// power. Android has this since version 13; without it nothing happens.
+/// https://developer.android.com/ndk/reference/group/a-performance-hint
+pub fn worked(time : Duration, wanted : Duration) {
+    type Pointer = *mut c_void;
+    struct Hints {
+        manager : unsafe extern "C" fn() -> Pointer,
+        create : unsafe extern "C" fn(Pointer, *const i32, usize, i64) -> Pointer,
+        report : unsafe extern "C" fn(Pointer, i64) -> c_int,
+        close : unsafe extern "C" fn(Pointer),
+    }
+    struct Session {
+        pointer : Pointer,
+        threads : Vec<i32>,
+    }
+    // SAFETY: only used while the lock is held
+    unsafe impl Send for Session {}
+    static HINTS : OnceLock<Option<Hints>> = OnceLock::new();
+    static SESSION : Mutex<Session> = Mutex::new(Session { pointer : std::ptr::null_mut(), threads : Vec::new() });
+    // SAFETY: the functions have these types in performance_hint.h
+    let hints = HINTS.get_or_init(|| unsafe {
+        let library = libc::dlopen(c"libandroid.so".as_ptr(), libc::RTLD_NOW);
+        let find = |name : &std::ffi::CStr| Some(libc::dlsym(library, name.as_ptr())).filter(|found| !library.is_null() && !found.is_null());
+        Some(Hints {
+            manager : std::mem::transmute::<Pointer, unsafe extern "C" fn() -> Pointer>(find(c"APerformanceHint_getManager")?),
+            create : std::mem::transmute::<Pointer, unsafe extern "C" fn(Pointer, *const i32, usize, i64) -> Pointer>(find(c"APerformanceHint_createSession")?),
+            report : std::mem::transmute::<Pointer, unsafe extern "C" fn(Pointer, i64) -> c_int>(find(c"APerformanceHint_reportActualWorkDuration")?),
+            close : std::mem::transmute::<Pointer, unsafe extern "C" fn(Pointer)>(find(c"APerformanceHint_closeSession")?),
+        })
+    });
+    let Some(hints) = hints else { return };
+    // SAFETY: as above; the session is closed only once
+    unsafe {
+        let mut session = SESSION.lock().unwrap();
+        let mut workers = WORKERS.lock().unwrap();
+        // Any of the threads of the game may finish a picture
+        let this = libc::gettid();
+        if !workers.contains(&this) {
+            workers.push(this);
+        }
+        if session.threads != *workers {
+            // One that is gone would make all of them invalid
+            workers.retain(|thread| libc::access(CString::new(format!("/proc/self/task/{thread}")).unwrap().as_ptr(), libc::F_OK) == 0);
+            if !session.pointer.is_null() {
+                (hints.close)(session.pointer);
+            }
+            let manager = (hints.manager)();
+            session.pointer = if manager.is_null() { manager } else { (hints.create)(manager, workers.as_ptr(), workers.len(), wanted.as_nanos() as i64) };
+            session.threads.clone_from(&workers);
+            eprintln!("performance hints for {} threads: {}", workers.len(), !session.pointer.is_null());
+        }
+        if !session.pointer.is_null() {
+            (hints.report)(session.pointer, (time.as_nanos() as i64).max(1));
+        }
+    }
 }
 
 /// Runs in a thread of its own. The app ends when it returns.

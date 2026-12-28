@@ -256,12 +256,13 @@ struct Helper {
 const MOST_WAITING : usize = 2;
 
 impl Studio {
-    /// From now on a thread of its own draws.
-    pub fn work_apart(&mut self) {
+    /// From now on a thread of its own draws. It calls `begin` first.
+    pub fn work_apart(&mut self, begin : fn()) {
         let (orders, received) = channel::<Vec<Order>>();
         let (tell, done) = channel();
         let artist = self.artist.clone();
         std::thread::spawn(move || {
+            begin();
             for orders in received {
                 let mut artist = artist.lock().unwrap();
                 orders.into_iter().for_each(|order| artist.follow(order));
