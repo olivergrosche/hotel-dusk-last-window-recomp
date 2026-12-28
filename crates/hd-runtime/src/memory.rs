@@ -6,6 +6,7 @@ use crate::io::{Io, VRAMCNT, VRAMCNT_END};
 use crate::overlays::Overlays;
 use crate::dialogue::Log;
 use crate::puzzle::Puzzle;
+use crate::script::Script;
 use crate::tap::Tap;
 use crate::threads::Threads;
 use crate::video::Video;
@@ -48,6 +49,7 @@ pub struct Memory {
     /// The overlays whose code is in memory right now.
     pub overlays : Overlays,
     pub puzzle : Puzzle,
+    pub script : Script,
     pub dialogue : Log,
     pub tap : Tap,
     pub achievements : Achievements,
@@ -74,6 +76,7 @@ impl Default for Memory {
             threads : Arc::default(),
             overlays : Overlays::new(),
             puzzle : Puzzle::default(),
+            script : Script::default(),
             dialogue : Log::default(),
             tap : Tap::default(),
             achievements : Achievements::default(),
@@ -215,32 +218,32 @@ impl Memory {
 // is valid and not used elsewhere while the generated code runs.
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_read8(mem : *mut Memory, addr : u32) -> u32 {
+pub unsafe extern "C" fn mem_read8(mem : *mut Memory, addr : u32) -> u32 {
     unsafe { &mut *mem }.read8(addr) as u32
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_read16(mem : *mut Memory, addr : u32) -> u32 {
+pub unsafe extern "C" fn mem_read16(mem : *mut Memory, addr : u32) -> u32 {
     unsafe { &mut *mem }.read16(addr) as u32
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_read32(mem : *mut Memory, addr : u32) -> u32 {
+pub unsafe extern "C" fn mem_read32(mem : *mut Memory, addr : u32) -> u32 {
     unsafe { &mut *mem }.read32(addr)
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_write8(mem : *mut Memory, addr : u32, value : u32) {
+pub unsafe extern "C" fn mem_write8(mem : *mut Memory, addr : u32, value : u32) {
     unsafe { &mut *mem }.write8(addr, value as u8);
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_write16(mem : *mut Memory, addr : u32, value : u32) {
+pub unsafe extern "C" fn mem_write16(mem : *mut Memory, addr : u32, value : u32) {
     unsafe { &mut *mem }.write16(addr, value as u16);
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mem_write32(mem : *mut Memory, addr : u32, value : u32) {
+pub unsafe extern "C" fn mem_write32(mem : *mut Memory, addr : u32, value : u32) {
     unsafe { &mut *mem }.write32(addr, value);
 }
 

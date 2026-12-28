@@ -8,8 +8,11 @@ publish.workspace = true
 # The program for players: without code of the game, which it makes from their
 # ROM, and without a console window
 package = []
+# The game is Last Window: The Secret of Cape West instead of Hotel Dusk
+last-window = []
 
 [dependencies]
+hd-arm.workspace = true
 hd-recomp.workspace = true
 hd-rom.workspace = true
 # The standard library does not know the local time

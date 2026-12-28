@@ -409,11 +409,11 @@ mod tests {
     fn translates_register_jumps() {
         let c = |words: &[u32]| emit("f", BASE, &trace(&code(words), BASE, BASE).function, |_| None, |_| None);
         let call = c(&[0xE12F_FF33, 0xE12F_FF1E]).unwrap(); // blx r3; bx lr
-        assert!(call.contains("target = cpu->r[3]; cpu->r[14] = 0x1004u; call_indirect(cpu, mem, target); check_return(cpu, 0x1004u);"), "{call}");
+        assert!(call.contains("target = cpu->r[3]; cpu->r[14] = 0x1004u; call_indirect(cpu, mem, target); check_return(cpu, mem, 0x1004u);"), "{call}");
         let jump = c(&[0xE12F_FF13]).unwrap(); // bx r3
         assert!(jump.contains("{ call_indirect(cpu, mem, cpu->r[3]); return; }"), "{jump}");
         let old_call = c(&[0xE1A0_E00F, 0xE12F_FF13, 0xE12F_FF1E]).unwrap(); // mov lr, pc; bx r3; bx lr
-        assert!(old_call.contains("check_return(cpu, 0x1008u);"), "{old_call}");
+        assert!(old_call.contains("check_return(cpu, mem, 0x1008u);"), "{old_call}");
         let detour = c(&[0xE59F_E000, 0xE12F_FF13]).unwrap(); // ldr lr, [pc]; bx r3
         assert!(detour.contains("cpu->r[3]); call_indirect(cpu, mem, cpu->r[15]); return;"), "{detour}");
     }

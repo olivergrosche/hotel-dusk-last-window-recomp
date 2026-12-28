@@ -8,6 +8,22 @@ use crate::{Cpu, Memory, arm7, threads, video};
 /// speed. Two cycles per instruction is a guess, not a measurement.
 const INSTRUCTIONS_PER_LINE : i32 = 2130;
 
+/// Last Window makes 30 scenes in a second and moves everything by a fixed step
+/// for each. With the number above it is late for every second one: the player
+/// then walks in slow motion. With these it is in time everywhere. More is wrong
+/// again: some scenes would come 60 times in a second.
+const LAST_WINDOW : i32 = 3200;
+/// Where the player walks there is most to do.
+const LAST_WINDOW_WALKS : i32 = 4260;
+
+fn per_line(walks : bool) -> i32 {
+    match (cfg!(feature = "last-window"), walks) {
+        (false, _) => INSTRUCTIONS_PER_LINE,
+        (true, false) => LAST_WINDOW,
+        (true, true) => LAST_WINDOW_WALKS,
+    }
+}
+
 // Entry points for the generated C code. SAFETY for all of them: the pointers
 // are those that `call` passed in, which are not used elsewhere while the
 // generated code runs.
@@ -16,7 +32,7 @@ const INSTRUCTIONS_PER_LINE : i32 = 2130;
 pub unsafe extern "C" fn tick(cpu : *mut Cpu, mem : *mut Memory) {
     unsafe {
         while (*cpu).budget < 0 {
-            (*cpu).budget += INSTRUCTIONS_PER_LINE;
+            (*cpu).budget += per_line((*mem).video.walks);
             next_line(&mut *mem);
             interrupt(cpu, mem);
         }
@@ -94,7 +110,7 @@ fn leave_interrupt(cpu : &mut Cpu, mem : &mut Memory) -> u32 {
 
 /// Source: GBATEK, "ARM CP15 System Control Coprocessor".
 #[unsafe(no_mangle)]
-unsafe extern "C" fn cp15_read(mem : *mut Memory, crn : u32, crm : u32, op2 : u32) -> u32 {
+pub unsafe extern "C" fn cp15_read(mem : *mut Memory, crn : u32, crm : u32, op2 : u32) -> u32 {
     let mem = unsafe { &mut *mem };
     match (crn, crm, op2) {
         (0, 0, 0) => 0x4105_9461, // ARM946
@@ -105,7 +121,7 @@ unsafe extern "C" fn cp15_read(mem : *mut Memory, crn : u32, crm : u32, op2 : u3
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn cp15_write(cpu : *mut Cpu, mem : *mut Memory, crn : u32, crm : u32, op2 : u32, value : u32) {
+pub unsafe extern "C" fn cp15_write(cpu : *mut Cpu, mem : *mut Memory, crn : u32, crm : u32, op2 : u32, value : u32) {
     if let (7, 0, 4) | (7, 8, 2) = (crn, crm, op2) {
         return unsafe { halt(cpu, mem) };
     }
@@ -124,7 +140,7 @@ unsafe extern "C" fn cp15_write(cpu : *mut Cpu, mem : *mut Memory, crn : u32, cr
 
 /// Source: GBATEK, "BIOS Functions".
 #[unsafe(no_mangle)]
-unsafe extern "C" fn bios_call(cpu : *mut Cpu, mem : *mut Memory, number : u32) {
+pub unsafe extern "C" fn bios_call(cpu : *mut Cpu, mem : *mut Memory, number : u32) {
     let (cpu, mem) = unsafe { (&mut *cpu, &mut *mem) };
     match number {
         0x03 => wait_by_loop(cpu),

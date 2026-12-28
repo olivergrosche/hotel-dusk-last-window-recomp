@@ -635,7 +635,7 @@ fn open(events : &ActiveEventLoop, gap : u8) -> Result<(Arc<Window>, Screen, Pai
     let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5)).scale.max(1.0);
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
-        .with_title("Hotel Dusk")
+        .with_title(crate::prepare::TITLE)
         .with_inner_size(size)
         .with_min_inner_size(PhysicalSize::new(widest.0, widest.1))
         .with_visible(false);

@@ -2,6 +2,8 @@
 //! jump into the middle of an unrolled loop.
 #![cfg(has_generated)]
 
+#![cfg(not(feature = "last-window"))] // looks at code of Hotel Dusk
+
 use hd_runtime::{Cpu, Memory, call};
 
 const FILL : u32 = 0x01FF_8F5C;

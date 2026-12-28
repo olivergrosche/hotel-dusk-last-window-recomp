@@ -12,7 +12,10 @@ use std::process::{Command, Stdio};
 use zip::ZipArchive;
 
 /// The European version, the only one whose addresses the runtime knows.
-const GAME : &[u8; 4] = b"AWIP";
+const GAME : &[u8; 4] = if cfg!(feature = "last-window") { b"YLUP" } else { b"AWIP" };
+/// Its name, and in short for the window.
+pub const NAME : &str = if cfg!(feature = "last-window") { "Last Window: The Secret of Cape West" } else { "Hotel Dusk: Room 215" };
+pub const TITLE : &str = if cfg!(feature = "last-window") { "Last Window" } else { "Hotel Dusk" };
 
 /// The translated code. RecompLauncher knows the first name.
 const LIBRARY : &str = if cfg!(target_os = "android") { "game.so" } else { "game.dll" };
@@ -41,11 +44,12 @@ fn is_known(rom : &[u8]) -> Result<(), String> {
         Some(code) if code == *GAME => Ok(()),
         Some(code) if code.starts_with(&GAME[..3]) => {
             Err(say!(
-                "bu ROM oyunun başka bir bölge sürümü, Avrupa sürümü (AWIP) gerekiyor",
-                "this ROM is the game for another region, the European version (AWIP) is needed"
+                "bu ROM oyunun başka bir bölge sürümü, Avrupa sürümü ({}) gerekiyor",
+                "this ROM is the game for another region, the European version ({}) is needed",
+                String::from_utf8_lossy(GAME)
             ))
         }
-        _ => Err(say!("bu dosya Hotel Dusk: Room 215 ROM'u değil", "this file is not a ROM of Hotel Dusk: Room 215")),
+        _ => Err(say!("bu dosya {NAME} ROM'u değil", "this file is not a ROM of {NAME}")),
     }
 }
 
@@ -74,7 +78,7 @@ pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : im
     let work = dir.join("work");
     progress(0.1, &say!("Oyunun kodu çevriliyor", "Translating the game"));
     clear(&work)?;
-    let done = hd_recomp::translate::translate(&modules, entry, &work)?;
+    let done = hd_recomp::translate::translate(hd_recomp::translate::by_code(*GAME)?, &modules, entry, &work)?;
     if done.missing > 1 {
         eprintln!("{} fonksiyon çevrilemedi", done.missing);
     }
@@ -220,12 +224,12 @@ mod tests {
     #[test]
     fn only_the_known_rom() {
         let rom = |code : &[u8]| [&[0; 12], code, &[0; 16]].concat();
-        assert_eq!(is_known(&rom(b"AWIP")), Ok(()));
-        assert!(is_known(&rom(b"AWIE")).unwrap_err().contains("another region"));
+        assert_eq!(is_known(&rom(GAME)), Ok(()));
+        assert!(is_known(&rom(&[&GAME[..3], b"E"].concat())).unwrap_err().contains("another region"));
         assert!(is_known(&rom(b"ABCP")).unwrap_err().contains("not a ROM"));
         assert!(is_known(&[0; 5]).is_err());
         // Right game, but the rest of the file is missing
-        assert!(code(&rom(b"AWIP")).is_err_and(|e| e.contains("damaged")));
+        assert!(code(&rom(GAME)).is_err_and(|e| e.contains("damaged")));
     }
 
     /// The ROM is found in a zip behind another file, and only there.

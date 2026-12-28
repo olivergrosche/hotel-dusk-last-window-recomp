@@ -80,13 +80,13 @@ impl Cpu {
 // that `call` passed in, which is not used elsewhere while C code runs.
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn read_psr(cpu : *mut Cpu, spsr : u32) -> u32 {
+pub unsafe extern "C" fn read_psr(cpu : *mut Cpu, spsr : u32) -> u32 {
     let cpu = unsafe { &mut *cpu };
     if spsr == 1 { *cpu.spsr() } else { cpu.cpsr() }
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn write_psr(cpu : *mut Cpu, spsr : u32, fields : u32, value : u32) {
+pub unsafe extern "C" fn write_psr(cpu : *mut Cpu, spsr : u32, fields : u32, value : u32) {
     let cpu = unsafe { &mut *cpu };
     let mask = (0..4).filter(|n| fields >> n & 1 == 1).fold(0, |mask, n| mask | 0xFF << (n * 8));
     if spsr == 1 {
@@ -99,7 +99,7 @@ unsafe extern "C" fn write_psr(cpu : *mut Cpu, spsr : u32, fields : u32, value :
 
 /// R13 or R14 of user mode, which are not in `r` while another mode is active.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn user_register(cpu : *mut Cpu, n : u32) -> *mut u32 {
+pub unsafe extern "C" fn user_register(cpu : *mut Cpu, n : u32) -> *mut u32 {
     let cpu = unsafe { &mut *cpu };
     match bank(cpu.mode) {
         0 => &mut cpu.r[n as usize],

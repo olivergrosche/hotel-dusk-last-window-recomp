@@ -5,7 +5,9 @@
 use std::path::Path;
 
 fn main() {
-    let dir = Path::new("../../generated");
+    // The folders are those of hd-recomp
+    let folder = if std::env::var_os("CARGO_FEATURE_LAST_WINDOW").is_some() { "../../generated-lw" } else { "../../generated" };
+    let dir = Path::new(folder);
     let list = dir.join("files.txt");
     println!("cargo::rustc-check-cfg=cfg(has_generated)");
     println!("cargo::rerun-if-changed={}", list.display());

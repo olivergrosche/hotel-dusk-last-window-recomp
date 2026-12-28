@@ -42,6 +42,7 @@ pub struct Arm7 {
     pub save : save::Save,
     pub power : power::Power,
     microphone : microphone::Microphone,
+    touch : touch::Touch,
     /// What was already reported.
     seen : BTreeSet<String>,
 }
@@ -66,6 +67,11 @@ pub fn run(mem : &mut Memory) {
             mem.write32(PICTURES, count.wrapping_add(1));
         }
         with_sound(mem, |sound, mem| sound.next_line(mem));
+        let rang = mem.arm7.sound.as_mut().map(|sound| std::mem::take(&mut sound.rang)).unwrap_or_default();
+        mem.arm7.answers.extend(rang.into_iter().map(|data| data << 6 | sound::CHANNEL));
+        let line = mem.read16(VCOUNT);
+        let measured = touch::next_line(mem, line as u32);
+        mem.arm7.answers.extend(measured.map(|data| data << 6 | touch::CHANNEL));
         let full = microphone::next_line(mem);
         mem.arm7.answers.extend(full.map(|data| data << 6 | microphone::CHANNEL));
     }

@@ -133,7 +133,7 @@ fn body(
             let next = addr + 4;
             Ok(format!(
                 "uint32_t target = {}; cpu->r[14] = {next:#x}u; \
-                 call_indirect(cpu, mem, target); check_return(cpu, {next:#x}u);",
+                 call_indirect(cpu, mem, target); check_return(cpu, mem, {next:#x}u);",
                 read(rm, 0)
             ))
         }
@@ -183,7 +183,7 @@ fn call(addr: u32, target: u32, callee: &impl Fn(u32) -> Option<String>) -> Stri
         None => format!("call_indirect(cpu, mem, {target:#x}u);"),
     };
     let next = addr + 4;
-    format!("cpu->r[14] = {next:#x}u; {call} check_return(cpu, {next:#x}u);")
+    format!("cpu->r[14] = {next:#x}u; {call} check_return(cpu, mem, {next:#x}u);")
 }
 
 /// Whether the code right before the jump at `addr` gives LR a new value, so

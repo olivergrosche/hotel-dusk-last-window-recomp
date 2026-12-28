@@ -13,6 +13,7 @@
 # Files extracted from the ROM and recompiled code
 /extracted/
 /generated/
+/generated-lw/
 *.bin
 
 # Patches of the player

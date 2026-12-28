@@ -2,7 +2,9 @@
 //! somebody blow, otherwise silence.
 //!
 //! The requests were read from the functions of the game at 0x020cb158-0x020cb6d8
-//! and from their other side in the program of the ARM7 (0x0238e448-0x0238eba8).
+//! and from their other side in the program of the ARM7 (0x0238e448-0x0238eba8). In
+//! Last Window they are at 0x02077878-0x02077cb8, and at 0xd9a0-0xe004 in the program
+//! of the ARM7. It asks for samples of 8 bits without a sign.
 
 use super::{Parts, Reply, result};
 use crate::Memory;
@@ -18,9 +20,13 @@ const FULL : u16 = 0x51;
 const DONE : u32 = 0;
 const NOT_RUNNING : u32 = 3;
 
-/// The only kind of samples the game asks for (0x0200a6d8): 12 bits with a sign
-/// at the top of 16, over and over into the same buffer.
-const KIND : u16 = 0x13;
+/// The kinds of samples: 12 bits at the top of 16 instead of 8, and with a sign.
+/// Hotel Dusk asks for both (0x0200a6d8).
+const WIDE : u16 = 1 << 0;
+const SIGNED : u16 = 1 << 1;
+/// Over and over into the same buffer. Both games ask for it, so there is nothing
+/// for a recording that ends itself.
+const AGAIN : u16 = 1 << 4;
 
 /// The last sample and where it was written to.
 const SAMPLE_AT : u32 = 0x027F_FF90;
@@ -39,6 +45,7 @@ pub struct Microphone {
 
 #[derive(Clone, Copy)]
 struct Recording {
+    kind : u16,
     buffer : u32,
     size : u32,
     /// Clocks between two samples.
@@ -65,12 +72,21 @@ pub(super) fn next_line(mem : &mut Memory) -> Option<u32> {
     recording.clocks += CLOCKS_PER_LINE;
     while recording.clocks >= recording.rate {
         recording.clocks -= recording.rate;
-        let sample = mem.arm7.microphone.sample(mem.video.input.blowing);
+        let mut sample = mem.arm7.microphone.sample(mem.video.input.blowing);
+        if recording.kind & SIGNED == 0 {
+            sample ^= 0x8000;
+        }
         let at = recording.buffer + recording.at;
-        mem.write16(at, sample);
+        if recording.kind & WIDE != 0 {
+            mem.write16(at, sample);
+            recording.at += 2;
+        } else {
+            sample >>= 8;
+            mem.write8(at, sample as u8);
+            recording.at += 1;
+        }
         mem.write32(SAMPLE_AT, at);
         mem.write16(SAMPLE, sample);
-        recording.at += 2;
         if recording.at >= recording.size {
             recording.at = 0;
             full = Some(super::LAST | (FULL as u32) << 8);
@@ -86,8 +102,8 @@ pub(super) fn answer(mem : &mut Memory, data : u32) -> Reply {
     let long = |at : usize| (words[at] as u32) << 16 | words[at + 1] as u32;
     let (command, kind) = (words[0] >> 8, words[0] & 0xFF);
     match command {
-        START if kind == KIND && long(5) > 0 => {
-            microphone.recording = Some(Recording { buffer : long(1), size : long(3), rate : long(5), at : 0, clocks : 0 });
+        START if kind & !(WIDE | SIGNED) == AGAIN && long(5) > 0 => {
+            microphone.recording = Some(Recording { kind, buffer : long(1), size : long(3), rate : long(5), at : 0, clocks : 0 });
             result(command, DONE)
         }
         STOP => result(command, if microphone.recording.take().is_some() { DONE } else { NOT_RUNNING }),
@@ -102,8 +118,8 @@ mod tests {
     const BUFFER : u32 = 0x0211_B8E0;
 
     /// Starts to record like the game, with `size` bytes at `BUFFER`.
-    fn start(mem : &mut Memory, size : u16) -> Reply {
-        let words = [0x4113, (BUFFER >> 16) as u16, BUFFER as u16, 0, size, 0, 0x082E];
+    fn start(mem : &mut Memory, kind : u16, size : u16) -> Reply {
+        let words = [START << 8 | kind, (BUFFER >> 16) as u16, BUFFER as u16, 0, size, 0, 0x082E];
         let send = |(n, word) : (usize, u16)| {
             let ends = ((n == 0) as u32 * 0x0200_0000) | ((n == 6) as u32 * 0x0100_0000);
             answer(mem, ends | (n as u32) << 16 | word as u32)
@@ -111,12 +127,27 @@ mod tests {
         words.into_iter().enumerate().map(send).last().unwrap()
     }
 
+    /// Bytes without a sign: silence is in the middle, and blowing is all over it.
+    #[test]
+    fn small_samples() {
+        let mut mem = Memory::default();
+        assert_eq!(start(&mut mem, 0x10, 0x200), Reply::Send(0x0100_4100));
+        for blowing in [false, true] {
+            mem.video.input.blowing = blowing;
+            let lines = (0..).take_while(|_| next_line(&mut mem).is_none()).count();
+            assert!((500..512).contains(&lines), "{lines}");
+            let all = (0..0x200).map(|n| mem.read8(BUFFER + n)).collect::<Vec<_>>();
+            assert_eq!((all.iter().max() > Some(&240), all.iter().all(|sample| *sample == 0x80)), (blowing, !blowing));
+        }
+        assert_eq!(start(&mut mem, 0x00, 0x200), Reply::Unknown);
+    }
+
     /// The buffer fills again and again until the game stops it, and only
     /// blowing is louder than what the game waits for.
     #[test]
     fn hears_blowing() {
         let mut mem = Memory::default();
-        assert_eq!(start(&mut mem, 0x400), Reply::Send(0x0100_4100));
+        assert_eq!(start(&mut mem, 0x13, 0x400), Reply::Send(0x0100_4100));
         for blowing in [false, true] {
             mem.video.input.blowing = blowing;
             let lines = (0..).take_while(|_| next_line(&mut mem).is_none()).count();

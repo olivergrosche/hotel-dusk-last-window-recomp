@@ -31,6 +31,8 @@ const fn adpcm_steps() -> [i32; 89] {
 /// Where a wave is, as its header in the game's files says it.
 #[derive(Clone, Copy, Default)]
 pub struct Wave {
+    /// 0 is 8 bits per sample, 1 is 16 bits and 2 ADPCM.
+    pub format : u8,
     pub looped : bool,
     /// Clocks per sample at the original pitch.
     pub period : u16,
@@ -68,8 +70,17 @@ pub struct Voice {
 
 enum Generator {
     Adpcm(Adpcm),
+    Pcm(Pcm),
     /// The state of the shift register and what it puts out.
     Noise(u16, i32),
+}
+
+/// Samples as they are, without a header.
+struct Pcm {
+    wave : Wave,
+    /// The next sample.
+    at : u32,
+    level : i32,
 }
 
 struct Adpcm {
@@ -90,6 +101,7 @@ struct Decoder {
 impl Voice {
     pub fn start(&mut self, mem : &mut Memory, source : Source, setting : Setting) {
         self.generator = Some(match source {
+            Source::Wave(wave) if wave.format < 2 => Generator::Pcm(Pcm { wave, at : 0, level : 0 }),
             Source::Wave(wave) => {
                 let header = mem.read32(wave.data);
                 let now = Decoder { level : header as i16 as i32, index : (header >> 16 & 0x7F).min(88) as i32 };
@@ -117,6 +129,7 @@ impl Voice {
             let goes_on = match &mut self.generator {
                 None => return 0,
                 Some(Generator::Adpcm(adpcm)) => adpcm.step(mem),
+                Some(Generator::Pcm(pcm)) => pcm.step(mem),
                 Some(Generator::Noise(state, level)) => {
                     let low = *state & 1 == 1;
                     *state = *state >> 1 ^ if low { 0x6000 } else { 0 };
@@ -131,8 +144,29 @@ impl Voice {
         match &self.generator {
             None => 0,
             Some(Generator::Adpcm(adpcm)) => adpcm.now.level,
+            Some(Generator::Pcm(pcm)) => pcm.level,
             Some(Generator::Noise(_, level)) => *level,
         }
+    }
+}
+
+impl Pcm {
+    /// Reads the next sample. False at the end of a wave without a loop.
+    fn step(&mut self, mem : &mut Memory) -> bool {
+        let size = self.wave.format as u32 + 1;
+        if self.at * size >= (self.wave.loop_start + self.wave.loop_length) * 4 {
+            if !self.wave.looped || self.wave.loop_length == 0 {
+                return false;
+            }
+            self.at = self.wave.loop_start * 4 / size;
+        }
+        let at = self.wave.data + self.at * size;
+        self.level = match size {
+            1 => (mem.read8(at) as i8 as i32) << 8,
+            _ => mem.read16(at & !1) as i16 as i32,
+        };
+        self.at += 1;
+        true
     }
 }
 
@@ -203,7 +237,7 @@ mod tests {
         let mut mem = Memory::default();
         (DATA..).step_by(4).zip(words).for_each(|(at, word)| mem.write32(at, *word));
         let loop_length = words.len() as u32 - loop_start;
-        let wave = Wave { looped, period : 512, loop_start, loop_length, data : DATA };
+        let wave = Wave { format : 2, looped, period : 512, loop_start, loop_length, data : DATA };
         let mut voices = <[Voice; 16]>::default();
         let setting = Setting { volume : 127, shift : 0, pan : 0, period : 512 };
         voices[3].start(&mut mem, Source::Wave(wave), setting);
@@ -220,6 +254,21 @@ mod tests {
         assert_eq!(levels[..3], [1011, 1009, 1010]);
         assert!(levels[7] > 1000);
         assert_eq!((levels[8], voices[3].playing()), (0, false));
+    }
+
+    /// Samples of 8 and 16 bits, which may repeat.
+    #[test]
+    fn plain_samples() {
+        let mut mem = Memory::default();
+        mem.write32(DATA, 0x8003_7F01);
+        let mut levels = |format, looped| {
+            let mut voices = <[Voice; 16]>::default();
+            let wave = Wave { format, looped, period : 512, loop_start : 0, loop_length : 1, data : DATA };
+            voices[0].start(&mut mem, Source::Wave(wave), Setting { volume : 127, shift : 0, pan : 0, period : 512 });
+            [0; 6].map(|_| mix(&mut voices, &mut mem)[0])
+        };
+        assert_eq!(levels(0, false), [0x100, 0x7F00, 0x300, -0x8000, 0, 0]);
+        assert_eq!(levels(1, true), [0x7F01, -0x7FFD, 0x7F01, -0x7FFD, 0x7F01, -0x7FFD]);
     }
 
     /// The loop repeats exactly what was heard the first time, because level

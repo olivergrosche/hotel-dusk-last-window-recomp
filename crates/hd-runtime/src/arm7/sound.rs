@@ -11,7 +11,8 @@ mod sequence;
 
 use crate::Memory;
 use crate::timers::CLOCKS_PER_LINE;
-use mixer::{Voice, mix};
+use mixer::{Setting, Source, Voice, Wave, mix};
+use channel::Channel;
 use sequence::Sequencer;
 
 pub const CHANNEL : u32 = 7;
@@ -30,8 +31,28 @@ pub const SAMPLE_RATE : u32 = 32_728;
 /// Gets the sound in pieces of about 5 ms, a left and a right level each.
 pub type SoundOutput = Box<dyn FnMut(&[[i16; 2]]) + Send>;
 
+/// Tells the game again and again that some time has passed. A film uses it to
+/// load the next piece of its sound.
+#[derive(Clone, Copy, Default)]
+struct Alarm {
+    /// Bus clocks until it rings first, and then each time.
+    first : i64,
+    period : i64,
+    /// What the game gets as a message.
+    message : u32,
+    left : Option<i64>,
+}
+
+/// The game counts the time of an alarm in this many bus clocks.
+const CLOCKS_PER_TICK : i64 = 64;
+
 #[derive(Default)]
 pub struct Sound {
+    alarms : [Alarm; 8],
+    /// Messages of alarms that rang.
+    pub rang : Vec<u32>,
+    /// What the game wants to play without the sequencer, until it starts it.
+    ready : [Option<(Source, Setting)>; 16],
     sequencer : Sequencer,
     voices : [Voice; 16],
     /// Command lists of the game that were not read yet.
@@ -63,6 +84,14 @@ impl Sound {
                 output(&self.samples);
             }
             self.samples.clear();
+        }
+        for alarm in &mut self.alarms {
+            let Some(left) = &mut alarm.left else { continue };
+            *left -= CLOCKS_PER_LINE as i64;
+            if *left <= 0 {
+                self.rang.push(alarm.message);
+                alarm.left = (alarm.period > 0).then_some(*left + alarm.period);
+            }
         }
         self.sample_clocks += CLOCKS_PER_LINE;
         while self.sample_clocks >= CLOCKS_PER_SAMPLE {
@@ -121,10 +150,51 @@ impl Sound {
             0x04 => self.sequencer.pause(player, b != 0),
             0x06 => return self.sequencer.set_player(player, b, c, d),
             0x07 => return self.sequencer.set_tracks(player & 0xFF, b, c, d, a >> 24),
-            // Stops voices, captures and alarms that the game started without
-            // a player. It never does, so only the empty list comes, when the
-            // console is closed.
-            0x0D => return [a, b, c] == [0; 3],
+            // Voices and alarms that the game uses without a player, a bit for
+            // each. Nothing is known about recording what is played
+            0x0C => {
+                for n in bits(a) {
+                    if let Some((source, setting)) = self.ready[n] {
+                        self.voices[n].start(mem, source, setting);
+                    }
+                }
+                bits(c).filter(|n| *n < 8).for_each(|n| self.alarms[n].left = Some(self.alarms[n].first));
+                return b == 0;
+            }
+            0x0D => {
+                bits(a).for_each(|n| self.voices[n].stop());
+                bits(c).filter(|n| *n < 8).for_each(|n| self.alarms[n].left = None);
+                return b == 0;
+            }
+            0x0E => {
+                let wave = Wave {
+                    format : (d >> 24 & 3) as u8,
+                    looped : d >> 26 & 3 == 1,
+                    period : (a >> 16) as u16,
+                    loop_start : d & 0xFFFF,
+                    loop_length : c & 0x3F_FFFF,
+                    data : b,
+                };
+                let shift = [0, 1, 2, 4][(c >> 22 & 3) as usize];
+                let setting = Setting { volume : (c >> 24 & 0x7F) as u8, shift, pan : (d >> 16 & 0x7F) as u8, period : wave.period };
+                self.ready[a as usize & 15] = Some((Source::Wave(wave), setting));
+                return wave.format < 3;
+            }
+            0x12 => {
+                let [first, period] = [b, c].map(|ticks| ticks as i64 * CLOCKS_PER_TICK);
+                self.alarms[a as usize & 7] = Alarm { first, period, message : a & 0xFF | (d & 0xFF) << 8, left : None };
+            }
+            0x13 => self.change(a, |setting| setting.period = b as u16),
+            0x14 => self.change(a, |setting| (setting.volume, setting.shift) = (b as u8 & 0x7F, [0, 1, 2, 4][c as usize & 3])),
+            0x15 => self.change(a, |setting| setting.pan = b as u8 & 0x7F),
+            0x1A => {
+                for n in bits(a & !self.sequencer.locked) {
+                    self.sequencer.channels[n] = Channel::default();
+                    self.voices[n].stop();
+                }
+                self.sequencer.locked |= a & 0xFFFF;
+            }
+            0x1B => self.sequencer.locked &= !a,
             0x1D => self.sequencer.shared = Some(a),
             0x1E => self.sequencer.forget_sequences(a..=b),
             0x1F => self.sequencer.forget_banks(a..=b),
@@ -134,6 +204,21 @@ impl Sound {
         }
         true
     }
+}
+
+impl Sound {
+    /// Changes voices that the game uses itself.
+    fn change(&mut self, voices : u32, change : impl Fn(&mut Setting)) {
+        for n in bits(voices) {
+            change(&mut self.voices[n].setting);
+            self.ready[n].iter_mut().for_each(|(_, setting)| change(setting));
+        }
+    }
+}
+
+/// The numbers of the bits that are set, for the 16 voices.
+fn bits(mask : u32) -> impl Iterator<Item = usize> {
+    (0..16).filter(move |n| mask >> n & 1 == 1)
 }
 
 #[cfg(test)]
@@ -174,10 +259,32 @@ mod tests {
         sound.receive(&mut mem, 0);
         assert_eq!(mem.read32(SHARED), 2);
         assert!(sound.missing().is_empty());
-        write_list(&mut mem, &[[0x15, 7, 0, 0, 0]]);
+        write_list(&mut mem, &[[0x19, 7, 0, 0, 0]]);
         sound.receive(&mut mem, LIST);
         sound.receive(&mut mem, 0);
-        assert_eq!(sound.missing(), ["ses komutu 0x15 [7, 0, 0, 0]"]);
+        assert_eq!(sound.missing(), ["ses komutu 0x19 [7, 0, 0, 0]"]);
+    }
+
+    /// The sound of a film: its own channel, samples that repeat, and an alarm that
+    /// rings until it is stopped. The numbers are those of Last Window.
+    #[test]
+    fn stream_of_a_film() {
+        let (mut mem, mut sound) = (Memory::default(), Sound::default());
+        mem.write32(ARCHIVE, 0x1000_1000);
+        let commands = [[0x1A, 1, 0, 0, 0], [0x0E, 0x020B_0000, ARCHIVE, 0x7F00_0001, 0x0540_0000], [0x12, 0, 0x1058, 0x1058, 1], [0x0C, 1, 0, 1, 0]];
+        write_list(&mut mem, &commands);
+        sound.receive(&mut mem, LIST);
+        sound.receive(&mut mem, 0);
+        assert!(sound.missing().is_empty() && sound.sequencer.locked == 1 && sound.voices[0].playing());
+        // 8 ms are 256 samples
+        steps(&mut sound, &mut mem, 192);
+        assert_eq!((sound.rang.len(), sound.rang[0]), (125, 0x100));
+        write_list(&mut mem, &[[0x0D, 1, 0, 1, 0], [0x1B, 1, 0, 0, 0]]);
+        sound.receive(&mut mem, LIST);
+        sound.receive(&mut mem, 0);
+        sound.rang.clear();
+        steps(&mut sound, &mut mem, 10);
+        assert!(sound.rang.is_empty() && !sound.voices[0].playing() && sound.sequencer.locked == 0);
     }
 
     /// A list that leads back to itself must not hang the program.
@@ -265,6 +372,16 @@ mod tests {
             steps(&mut sound, &mut mem, 10);
             assert_eq!((mem.read32(SHARED + 4), mem.read16(SHARED + 0x20 + 5 * 0x24 + 6)), (busy, value as u16));
         }
+    }
+
+    /// Last Window lets chance decide: the number is between the two, and what
+    /// follows is still read right.
+    #[test]
+    fn number_by_chance() {
+        let (mut mem, mut sound) = play(&[0xA0, 0xB0, 3, 5, 0, 7, 0, 0xB0, 4, 9, 0, 0x80, 100, 0xFF]);
+        steps(&mut sound, &mut mem, 10);
+        let [chance, fixed] = [3, 4].map(|n| mem.read16(SHARED + 0x20 + 5 * 0x24 + n * 2));
+        assert!((5..=7).contains(&chance) && fixed == 9 && sound.missing().is_empty());
     }
 
     /// The music makes room for the melody of a new item, and goes on where it

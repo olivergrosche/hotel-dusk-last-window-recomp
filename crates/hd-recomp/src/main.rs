@@ -52,8 +52,9 @@ fn run(rom: &[u8], args: &[&str]) -> Result<(), String> {
         }
         ["--translate"] => {
             let (modules, entry) = code(rom)?;
-            let dir = Path::new("generated");
-            let done = translate::translate(&modules, entry, dir)?;
+            let game = translate::game(rom)?;
+            let dir = Path::new(game.folder);
+            let done = translate::translate(game, &modules, entry, dir)?;
             println!("{} fonksiyon çevrildi, {} tanesi eksik komut yüzünden boş bırakıldı", done.functions, done.missing);
             println!("{}: {} dosya, {} tanesi değişti", dir.display(), done.files, done.changed);
             return Ok(());

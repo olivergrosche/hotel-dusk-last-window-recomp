@@ -6,15 +6,59 @@ use crate::modules::{Module, lookup};
 use crate::scan::{Found, find_functions};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
-/// Functions of the game that the runtime replaces: they exchange the stack,
-/// which C code cannot do. The names are declared in hd_runtime.h.
-const REPLACED: [(u32, &str); 2] = [(0x020C_42E0, "save_context"), (0x020C_432C, "load_context")];
+/// Places in the code of a game.
+pub struct Game {
+    /// In the header of the ROM.
+    code: [u8; 4],
+    /// The folder for the translated code.
+    pub folder: &'static str,
+    /// Functions that the runtime replaces: they exchange the stack, which C code
+    /// cannot do. The names are declared in hd_runtime.h.
+    replaced: &'static [(u32, &'static str)],
+    /// Code that is encrypted in the ROM, so that a translation would be wrong.
+    encrypted: Range<u32>,
+    /// Instructions that the runtime wants to know about: it is called before
+    /// them and may change the registers.
+    watched: &'static [(u32, &'static str)],
+}
 
-/// Instructions of the game that the runtime wants to know about: it is called
-/// before them and may change the registers.
-const WATCHED: [(u32, &str); 8] = [
+/// Hotel Dusk: Room 215 and Last Window, both the European versions.
+static GAMES: [Game; 2] = [
+    Game {
+        code: *b"AWIP",
+        folder: "generated",
+        replaced: &[(0x020C_42E0, "save_context"), (0x020C_432C, "load_context")],
+        encrypted: 0..0,
+        watched: &HOTEL_DUSK,
+    },
+    Game {
+        code: *b"YLUP",
+        folder: "generated-lw",
+        replaced: &[(0x0207_13CC, "save_context"), (0x0207_1418, "load_context")],
+        encrypted: 0x0207_D400..0x0208_2000,
+        watched: &LAST_WINDOW,
+    },
+];
+
+pub fn game(rom: &[u8]) -> Result<&'static Game, String> {
+    by_code(hd_rom::game_code(rom).unwrap_or_default())
+}
+
+pub fn by_code(code: [u8; 4]) -> Result<&'static Game, String> {
+    GAMES.iter().find(|game| game.code == code).ok_or_else(|| format!("bilinmeyen oyun / unknown game: {code:02x?}"))
+}
+
+const LAST_WINDOW: [(u32, &str); 4] = [
+    (0x0207_64F0, "overlay_started"),
+    (0x0204_EBB0, "camera_placed"),
+    (0x01FF_DD38, "script_calls_own"),
+    (0x01FF_E200, "script_calls_other"),
+];
+
+const HOTEL_DUSK: [(u32, &str); 8] = [
     (0x020C_9900, "overlay_started"),
     (0x0203_0A1C, "camera_placed"),
     (0x0200_B444, "process_made"),
@@ -41,8 +85,11 @@ pub struct Summary {
 /// - `files.txt`: names of the C files, for the build script of hd-runtime
 ///
 /// Unchanged files are left alone, so that they do not cause a rebuild.
-pub fn translate(modules: &[Module], entry: u32, dir: &Path) -> Result<Summary, String> {
-    let all = find_functions(modules, entry);
+pub fn translate(game: &Game, modules: &[Module], entry: u32, dir: &Path) -> Result<Summary, String> {
+    let mut all = find_functions(modules, entry);
+    let found = all.len();
+    // The runtime executes these from the memory
+    all.retain(|f| !game.encrypted.contains(&f.addr) && (f.problems.is_empty() || replacement(game, f.addr).is_some()));
     let known: BTreeSet<(usize, u32)> = all.iter().map(|f| (f.module, f.addr)).collect();
 
     let mut files: BTreeMap<String, String> = BTreeMap::new();
@@ -52,7 +99,7 @@ pub fn translate(modules: &[Module], entry: u32, dir: &Path) -> Result<Summary, 
         header.push_str(&format!("void {}(Cpu *cpu, Memory *mem);\n", name(modules, found.module, found.addr)));
         let source = files.entry(file(modules, found)).or_insert_with(|| include.to_string());
         source.push('\n');
-        source.push_str(&function(modules, &known, found)?);
+        source.push_str(&function(game, modules, &known, found)?);
     }
     files.insert("functions.c".to_string(), format!("{include}{}", table(modules, &all)));
     let list = files.keys().map(|name| format!("{name}\n")).collect();
@@ -69,28 +116,19 @@ pub fn translate(modules: &[Module], entry: u32, dir: &Path) -> Result<Summary, 
         extract::write(&path, content.as_bytes())?;
         changed += 1;
     }
-    let missing = all.iter().filter(|f| !f.problems.is_empty() && replacement(f.addr).is_none()).count();
-    Ok(Summary { functions: all.len() - missing, missing, files: files.len(), changed })
+    Ok(Summary { functions: all.len(), missing: found - all.len(), files: files.len(), changed })
 }
 
-fn replacement(addr: u32) -> Option<&'static str> {
-    REPLACED.iter().find(|(replaced, _)| *replaced == addr).map(|(_, name)| *name)
+fn replacement(game: &Game, addr: u32) -> Option<&'static str> {
+    game.replaced.iter().find(|(replaced, _)| *replaced == addr).map(|(_, name)| *name)
 }
 
-/// C code of one function. If something in it is not supported yet, the
-/// function only stops the program when it is called.
-fn function(modules: &[Module], known: &BTreeSet<(usize, u32)>, found: &Found) -> Result<String, String> {
+/// C code of one function.
+fn function(game: &Game, modules: &[Module], known: &BTreeSet<(usize, u32)>, found: &Found) -> Result<String, String> {
     let name_here = name(modules, found.module, found.addr);
-    if let Some(runtime) = replacement(found.addr) {
+    if let Some(runtime) = replacement(game, found.addr) {
         return Ok(format!(
             "void {name_here}(Cpu *cpu, Memory *mem) {{\n    enter(cpu, mem, {:#x}u);\n    {runtime}(cpu, mem);\n}}\n",
-            found.addr
-        ));
-    }
-    if let Some((at, reason)) = found.problems.first() {
-        return Ok(format!(
-            "/* {at:08x}: {reason} */\nvoid {name_here}(Cpu *cpu, Memory *mem) {{\n    \
-             (void)cpu;\n    (void)mem;\n    untranslated({:#x}u);\n}}\n",
             found.addr
         ));
     }
@@ -98,7 +136,7 @@ fn function(modules: &[Module], known: &BTreeSet<(usize, u32)>, found: &Found) -
         [only] if known.contains(&(only, target)) => Some(name(modules, only, target)),
         _ => None, // depends on the loaded overlay
     };
-    let watcher = |addr| WATCHED.iter().find(|(watched, _)| *watched == addr).map(|(_, name)| *name);
+    let watcher = |addr| game.watched.iter().find(|(watched, _)| *watched == addr).map(|(_, name)| *name);
     emit(&name_here, found.addr, &found.function, callee, watcher)
 }
 

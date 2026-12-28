@@ -74,13 +74,17 @@ unsafe extern "C" fn box_filled(cpu : *const Cpu, mem : *mut Memory) {
         }).collect();
         let saying = saying(&lines, |person| STRANGERS.contains(&person) && mem.read8(KNOWN + person as u32) < 2);
         if let Some(saying) = saying {
-            let mut log = mem.dialogue.lock().unwrap();
-            if log.len() == KEPT {
-                log.pop_front();
-            }
-            log.push_back(saying);
+            keep(mem, saying);
         }
     }
+}
+
+pub fn keep(mem : &Memory, saying : Saying) {
+    let mut log = mem.dialogue.lock().unwrap();
+    if log.len() == KEPT {
+        log.pop_front();
+    }
+    log.push_back(saying);
 }
 
 /// Puts the lines of a box together. None if nothing is said in them.

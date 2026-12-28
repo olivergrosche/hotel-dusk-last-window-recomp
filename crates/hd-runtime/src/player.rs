@@ -2,13 +2,11 @@
 //! its files, a way to choose the ROM, and messages. Source of the calls:
 //! docs.rs/rfd.
 
-use crate::prepare;
+use crate::prepare::{self, NAME, TITLE};
 use hd_runtime::say;
 use rfd::{FileDialog, MessageDialog, MessageLevel};
 use std::fs;
 use std::path::PathBuf;
-
-const TITLE : &str = "Hotel Dusk";
 
 /// Where all files of the program go. RecompLauncher chooses the folder, so
 /// that it can keep the saved games; otherwise it is next to the program.
@@ -28,7 +26,7 @@ pub fn choose_rom() -> Result<Option<PathBuf>, String> {
     if let Some(last) = fs::read_to_string(&memo).ok().map(PathBuf::from).filter(|path| path.is_file()) {
         return Ok(Some(last));
     }
-    let title = say!("Hotel Dusk: Room 215 ROM'unu seç (Avrupa sürümü)", "Choose your Hotel Dusk: Room 215 ROM (European version)");
+    let title = say!("{NAME} ROM'unu seç (Avrupa sürümü)", "Choose your {NAME} ROM (European version)");
     let Some(path) = FileDialog::new().set_title(title).add_filter("Nintendo DS ROM", &prepare::ROMS).pick_file() else {
         return Ok(None);
     };

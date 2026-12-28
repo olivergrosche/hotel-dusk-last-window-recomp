@@ -25,7 +25,7 @@ imports! {
     call_indirect bad_return bad_jump untranslated tick
     read_psr write_psr user_register save_context load_context
     overlay_started camera_placed process_made puzzle_opened process_ran box_filled arrow_checked save_loaded
-    cp15_read cp15_write bios_call
+    script_calls_own script_calls_other cp15_read cp15_write bios_call
 }
 
 /// Has to come before the first call into the game. The library stays loaded

@@ -1,8 +1,9 @@
 //! Finds and calls translated functions by their address in the game.
 
 use crate::overlays::Overlays;
-use crate::{Cpu, Memory};
-use std::sync::OnceLock;
+use crate::{Cpu, Memory, interpret};
+use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
 
 /// Signature shared by all generated functions.
 pub type GeneratedFn = unsafe extern "C" fn(*mut Cpu, *mut Memory);
@@ -63,6 +64,25 @@ fn find(functions : &[Function], loaded : &Overlays, addr : u32) -> Result<Gener
     }
 }
 
+/// The translated function at `addr`, if there is one.
+pub fn native(mem : &Memory, addr : u32) -> Option<GeneratedFn> {
+    // For tests: everything runs from the memory, except what exchanges stacks
+    static ALL : OnceLock<bool> = OnceLock::new();
+    let swaps = if cfg!(feature = "last-window") { [0x0207_13CC, 0x0207_1418] } else { [0x020C_42E0, 0x020C_432C] };
+    if *ALL.get_or_init(|| std::env::var_os("HD_INTERPRET").is_some()) && !swaps.contains(&addr) {
+        return None;
+    }
+    find(functions(), &mem.overlays, addr).ok()
+}
+
+/// Says which functions are not translated, each one once.
+fn report_untranslated(addr : u32) {
+    static SEEN : Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+    if SEEN.lock().unwrap().insert(addr) {
+        eprintln!("{addr:#010x}: çevrilmedi, komut komut çalışıyor");
+    }
+}
+
 /// Where functions return to when the runtime calls them.
 const RETURN_ADDRESS : u32 = 0xFFFF_FFF0;
 
@@ -99,13 +119,20 @@ pub unsafe extern "C" fn call_indirect(cpu : *mut Cpu, mem : *mut Memory, addr :
     }
     // SAFETY: `mem` is the pointer `call` passed in; the borrow ends before
     // the function runs.
-    let run = find(functions(), unsafe { &(*mem).overlays }, addr).unwrap_or_else(|e| panic!("{e}"));
-    unsafe { run(cpu, mem) }
+    match native(unsafe { &*mem }, addr) {
+        Some(run) => unsafe { run(cpu, mem) },
+        None => {
+            report_untranslated(addr);
+            unsafe { interpret::run(cpu, mem, addr) }
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bad_return(expected : u32, actual : u32) {
-    panic!("{expected:#010x} adresinden önceki çağrı {actual:#010x} adresine döndü");
+unsafe extern "C" fn bad_return(cpu : *mut Cpu, mem : *mut Memory, expected : u32) {
+    // The video decoder of Last Window is written by hand and jumps between its
+    // parts with addresses in LR that no compiler would make
+    unsafe { interpret::run_until(cpu, mem, (*cpu).r[15], expected) }
 }
 
 #[unsafe(no_mangle)]

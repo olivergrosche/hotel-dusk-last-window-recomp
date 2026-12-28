@@ -108,6 +108,8 @@ pub struct Sequencer {
     players : [Player; 16],
     tracks : [Track; 32],
     pub channels : [Channel; 16],
+    /// Channels that the game uses itself, a bit for each.
+    pub locked : u32,
     random : u32,
     /// The area shared with the game, once it is known.
     pub shared : Option<u32>,
@@ -121,6 +123,7 @@ impl Default for Sequencer {
             players : Default::default(),
             tracks : Default::default(),
             channels : Default::default(),
+            locked : 0,
             random : 0x1234_5678,
             shared : None,
             missing : Vec::new(),
@@ -397,6 +400,11 @@ impl Sequencer {
             code = self.byte(mem, track);
             happens = self.tracks[track].condition;
         }
+        // A0 takes its last argument by chance, between two numbers
+        let by_chance = code == 0xA0;
+        if by_chance {
+            code = self.byte(mem, track);
+        }
         // A1 takes its last argument from a variable
         let from_variable = code == 0xA1;
         if from_variable {
@@ -414,6 +422,10 @@ impl Sequencer {
             Some(_) if from_variable => {
                 let n = self.byte(mem, track);
                 self.read_variable(mem, player, n)
+            }
+            Some(_) if by_chance => {
+                let [low, high] = [0; 2].map(|_| self.argument(mem, track, Argument::Half) as i16 as i32);
+                low + ((self.random() as i32 * (high - low + 1)) >> 16)
             }
             Some(kind) => self.argument(mem, track, kind),
             None => 0,
@@ -515,7 +527,7 @@ impl Sequencer {
     /// The channel with the least important note, among those the quietest.
     fn free_channel(&self, source : Source, priority : u8) -> Option<usize> {
         let noise = matches!(source, Source::Noise);
-        let fits = CHANNEL_ORDER.into_iter().filter(|n| !noise || NOISE_CHANNELS.contains(n));
+        let fits = CHANNEL_ORDER.into_iter().filter(|n| self.locked >> n & 1 == 0 && (!noise || NOISE_CHANNELS.contains(n)));
         let best = fits.min_by_key(|n| (self.channels[*n].priority, self.channels[*n].volume()))?;
         (self.channels[best].priority <= priority).then_some(best)
     }
@@ -612,10 +624,10 @@ fn find_wave(mem : &mut Memory, bank : u32, archive : u32, n : u32) -> Option<Wa
         offset @ 1..0x0200_0000 => archive + offset,
         address => address,
     };
-    // Format 2 is ADPCM, there are no others in this game
     let [format, looped] = [0, 1].map(|n| mem.read8(at + n));
-    assert_eq!(format, 2, "{at:#010x}: ses örneğinin biçimi henüz yok");
+    assert!(format <= 2, "{at:#010x}: ses örneğinin biçimi henüz yok");
     Some(Wave {
+        format,
         looped : looped != 0,
         period : mem.read16(at + 4),
         loop_start : mem.read16(at + 6) as u32,

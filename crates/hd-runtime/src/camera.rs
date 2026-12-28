@@ -8,13 +8,19 @@ use crate::{Cpu, Memory};
 /// smoother. The graphics card smooths them itself, in pictures so large that
 /// both positions would be seen, as double edges. So it gets a camera that
 /// does not move; the processor draws like the DS.
+///
+/// Last Window has the number of the picture in R0 there, and moves the camera
+/// for the odd ones.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn camera_placed(cpu : *mut Cpu, mem : *const Memory) {
     let (cpu, mem) = unsafe { (&mut *cpu, &*mem) };
     if mem.video.studio.has_painter() {
-        cpu.r[1] = 0;
+        cpu.r[ODD] = 0;
     }
 }
+
+/// The register that is odd when the camera shall be moved.
+const ODD : usize = if cfg!(feature = "last-window") { 0 } else { 1 };
 
 #[cfg(test)]
 mod tests {
@@ -26,15 +32,15 @@ mod tests {
     #[test]
     fn still_for_the_graphics_card() {
         let (mut cpu, mut mem) = (Cpu::default(), Memory::default());
-        cpu.r[1] = 1;
+        cpu.r[ODD] = 1;
         unsafe { camera_placed(&mut cpu, &mem) };
-        assert_eq!(cpu.r[1], 1);
+        assert_eq!(cpu.r[ODD], 1);
         // Borrowed from the other tests, which wait as long
         let mut painter = gpu::tests::painter();
         let has_card = painter.is_some();
         mem.video.studio.set_painter(painter.take());
         unsafe { camera_placed(&mut cpu, &mem) };
         *painter = mem.video.studio.take_painter();
-        assert_eq!(cpu.r[1], if has_card { 0 } else { 1 });
+        assert_eq!(cpu.r[ODD], if has_card { 0 } else { 1 });
     }
 }

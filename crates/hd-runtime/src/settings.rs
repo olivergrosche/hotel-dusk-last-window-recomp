@@ -54,4 +54,5 @@ pub fn write(mem : &mut Memory, language : GameLanguage) {
     }
     put(0x64, &(COMPLETE | language as u16).to_le_bytes());
     mem.load(SETTINGS, &settings);
+    mem.script.divides_words = language != GameLanguage::English;
 }

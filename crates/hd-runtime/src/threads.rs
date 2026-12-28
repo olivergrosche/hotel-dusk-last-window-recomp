@@ -22,8 +22,8 @@ const PARKED_END : u32 = 0xFFFF_0000;
 const STACK_SIZE : usize = 4 << 20;
 
 // Functions of the game that store and load the state of the divider
-const SAVE_DIVIDER : u32 = 0x020C_A6C0;
-const LOAD_DIVIDER : u32 = 0x020C_A700;
+const SAVE_DIVIDER : u32 = if cfg!(feature = "last-window") { 0x0207_6EB8 } else { 0x020C_A6C0 };
+const LOAD_DIVIDER : u32 = if cfg!(feature = "last-window") { 0x0207_6EF8 } else { 0x020C_A700 };
 
 // A stored thread, as the game lays it out (0x020c4274): CPSR, R0-R14, PC + 4,
 // R13 of supervisor mode and the state of the divider

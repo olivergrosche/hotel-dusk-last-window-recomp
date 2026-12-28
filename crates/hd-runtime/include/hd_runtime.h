@@ -37,8 +37,9 @@ IMPORT(void, mem_write32, (Memory *mem, uint32_t addr, uint32_t value))
 /* Runs the function at a game address. LR must already be set. */
 IMPORT(void, call_indirect, (Cpu *cpu, Memory *mem, uint32_t addr))
 
-/* Stops the program: a call did not return to the instruction after it. */
-IMPORT(void, bad_return, (uint32_t expected, uint32_t actual))
+/* A call did not return to the instruction after it, but somewhere else: goes
+ * on there until the game comes to that instruction. */
+IMPORT(void, bad_return, (Cpu *cpu, Memory *mem, uint32_t expected))
 
 /* Stops the program: a jump table has no case for the index. */
 IMPORT(void, bad_jump, (uint32_t addr))
@@ -78,6 +79,11 @@ IMPORT(void, arrow_checked, (Cpu *cpu, Memory *mem))
 /* Called before the game goes on with the story of a save. */
 IMPORT(void, save_loaded, (const Cpu *cpu, Memory *mem))
 
+/* Called before a script of Last Window calls a function of its own object, or of
+ * one in a local variable. */
+IMPORT(void, script_calls_own, (Cpu *cpu, Memory *mem))
+IMPORT(void, script_calls_other, (const Cpu *cpu, Memory *mem))
+
 /* System control coprocessor. */
 IMPORT(uint32_t, cp15_read, (Memory *mem, uint32_t crn, uint32_t crm, uint32_t op2))
 IMPORT(void, cp15_write, (Cpu *cpu, Memory *mem, uint32_t crn, uint32_t crm, uint32_t op2, uint32_t value))
@@ -110,8 +116,8 @@ extern const Function hd_functions[];
 extern const uint32_t hd_function_count;
 
 /* Every translated function leaves the address it returned to in R15. */
-static inline void check_return(const Cpu *cpu, uint32_t expected) {
-    if (cpu->r[15] != expected) bad_return(expected, cpu->r[15]);
+static inline void check_return(Cpu *cpu, Memory *mem, uint32_t expected) {
+    if (cpu->r[15] != expected) bad_return(cpu, mem, expected);
 }
 
 /* Accounts for roughly this many instructions. */

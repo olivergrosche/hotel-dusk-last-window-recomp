@@ -67,6 +67,8 @@ pub struct Video {
     pub studio : Studio,
     /// DISPCAPCNT while the picture is being captured.
     pub capture : Option<u32>,
+    /// The player walks, see `mixes_scenes`.
+    pub(crate) walks : bool,
     /// Nobody will see this picture.
     pub skipped : bool,
     /// Pictures since the last one that was drawn.
@@ -111,6 +113,10 @@ pub fn line_started(mem : &mut Memory, line : usize) {
     if line == 0 {
         let control = (mem.io.get(DISPCAPCNT + 2) as u32) << 16 | mem.io.get(DISPCAPCNT) as u32;
         mem.video.capture = Some(control).filter(|control| control >> 31 == 1);
+        // Not every picture is captured, but every scene is
+        if let Some(control) = mem.video.capture {
+            mem.video.walks = mixes_scenes(control, mem.io.get(BASE + DISPCNT + 2));
+        }
         mem.io.reload_references();
     } else if line == HEIGHT && mem.video.capture.is_some() {
         mem.io.capture_done();
@@ -140,6 +146,15 @@ pub fn line_started(mem : &mut Memory, line : usize) {
         legible::darken_number(mem);
         artist::start_scene(mem);
     }
+}
+
+/// Whether each picture is mixed with all the ones before it: half of the new
+/// one, and half of the bank that it goes to and that is on the screen, by the
+/// upper half of DISPCNT. Both games do so where the player walks.
+fn mixes_scenes(control : u32, shown : u16) -> bool {
+    let bits = |shift : u32, mask : u32| control >> shift & mask;
+    let is_same_bank = shown & 3 == 2 && shown as u32 >> 2 & 3 == bits(16, 3) && bits(18, 3) == bits(26, 3);
+    bits(29, 3) >= 2 && bits(25, 1) == 0 && is_same_bank && (bits(0, 0x1F), bits(8, 0x1F)) == (8, 8)
 }
 
 /// Whether both engines make their picture brighter or darker by the same
