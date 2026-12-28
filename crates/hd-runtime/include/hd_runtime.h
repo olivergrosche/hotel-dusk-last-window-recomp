@@ -73,6 +73,11 @@ IMPORT(void, process_ran, (Cpu *cpu, Memory *mem))
 /* Called before the game fills a box with text. */
 IMPORT(void, box_filled, (const Cpu *cpu, Memory *mem))
 
+/* Called before the letters of a text are shown: Hotel Dusk knows how many now, and
+ * Last Window looked whether it shall wait between them. */
+IMPORT(void, letters_counted, (const Cpu *cpu, Memory *mem))
+IMPORT(void, wait_checked, (Cpu *cpu, Memory *mem))
+
 /* Called after the game looked whether the pen is on the arrow under a text. */
 IMPORT(void, arrow_checked, (Cpu *cpu, Memory *mem))
 

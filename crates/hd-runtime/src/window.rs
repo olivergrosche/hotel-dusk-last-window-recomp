@@ -312,8 +312,8 @@ impl ApplicationHandler<Event> for Book {
             return;
         }
         match open(events, self.title, self.settings.gap) {
-            Ok((window, screen, painter)) => {
-                apply(&self.settings, &window, &screen, &self.control);
+            Ok((window, mut screen, painter)) => {
+                apply(&self.settings, &window, &mut screen, &self.control);
                 let menu = Menu::new(&window, self.title, self.settings.game, self.skip.clone(), self.log.clone());
                 self.open = Some((window, screen, menu));
                 self.game = self.start.take().map(|start| start(painter));
@@ -564,7 +564,7 @@ impl Book {
             pen(x, y, self.settings.gap)
         }));
         let mut shared = self.shared.0.lock().unwrap();
-        shared.input = Input { pen, touched : !self.fingers.is_empty(), ..input(&held) };
+        shared.input = Input { pen, touched : !self.fingers.is_empty(), instant : self.settings.instant, ..input(&held) };
         shared.paused = menu.is_open;
         self.control.fast.store(shared.input.fast, Relaxed);
         self.shared.1.notify_one();
@@ -572,7 +572,8 @@ impl Book {
 }
 
 /// Does what the settings say, apart from the controls.
-fn apply(settings : &Settings, window : &Window, screen : &Screen, control : &Control) {
+fn apply(settings : &Settings, window : &Window, screen : &mut Screen, control : &Control) {
+    screen.set_size(settings.size as f32 / 100.0, settings.covers);
     screen.set_smooth(settings.soft, settings.sharp, settings.text);
     control.volume.store(settings.volume, Relaxed);
     if window.fullscreen().is_some() != settings.full {
@@ -649,7 +650,7 @@ fn open(events : &ActiveEventLoop, title : Title, gap : u8) -> Result<(Arc<Windo
     }
     let monitor = events.primary_monitor().or_else(|| events.available_monitors().next()).ok_or("monitör yok")?;
     let room = monitor.size();
-    let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5), 0.0).scale.max(1.0);
+    let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5), 0.0, 1.0).scale.max(1.0);
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
         .with_title(title.name())

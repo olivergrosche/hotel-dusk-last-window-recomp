@@ -312,9 +312,14 @@ impl Page {
                 "To push two things together: hold the second finger on one, press the pen on the other and move the pen." | "Um zwei Dinge zusammen zu schieben: Halte den zweiten Finger auf das eine, drücke mit dem Stift auf das andere und bewege den Stift."
             ) });
             ui.separator();
-            ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings" | "Figuren und Zeichnungen schärfen"));
-            ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text" | "Schrift glätten"));
-            ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures" | "3D-Texturen glätten"));
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings" | "Figuren und Zeichnungen schärfen"));
+                ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text" | "Schrift glätten"));
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures" | "3D-Texturen glätten"));
+                ui.checkbox(&mut settings.instant, say!("Yazılar hemen görünsün", "Show texts at once" | "Text sofort anzeigen"));
+            });
             if !HAS_BUTTONS {
                 ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)" | "Vollbild (F11 oder Alt+Enter)"));
             }
@@ -322,6 +327,13 @@ impl Page {
                 ui.label(say!("Sayfaların arası", "Gap between the pages" | "Abstand der Seiten"));
                 ui.add(Slider::new(&mut settings.gap, 0..=controls::HINGE));
                 ui.weak(say!("64: iki sayfaya yayılan resimler hizalanır", "64: pictures across both pages line up" | "64: Bilder über beide Seiten passen zusammen"));
+            });
+            ui.horizontal(|ui| {
+                ui.label(say!("Sayfaların boyu", "Size of the pages" | "Größe der Seiten"));
+                ui.add(Slider::new(&mut settings.size, controls::SMALLEST..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
+                if HAS_BUTTONS {
+                    ui.checkbox(&mut settings.covers, say!("Düğmeler sayfaların üstünde olabilir", "Buttons may cover the pages" | "Knöpfe dürfen auf den Seiten liegen"));
+                }
             });
             ui.horizontal(|ui| {
                 ui.label(say!("Ses", "Volume" | "Lautstärke"));
@@ -592,6 +604,8 @@ mod tests {
         player.click("Smooth 3D textures", 0);
         player.click("Sharpen people and drawings", 0);
         player.click("Smooth text", 0);
+        player.click("Show texts at once", 0);
+        assert!(std::mem::take(&mut player.settings.instant));
         player.click("Full screen (F11 or Alt+Enter)", 0);
         assert!(player.settings.soft && !player.settings.sharp && player.settings.text && player.settings.full);
         player.click("change", 0);

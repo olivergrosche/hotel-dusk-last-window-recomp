@@ -103,7 +103,7 @@ mod tests {
         let windows = [(2400, 1080), (1280, 720), (2048, 1536), (2400, 1504)];
         for (title, window) in hd_rom::TITLES.into_iter().flat_map(|title| windows.map(|window| (title, window))) {
             for width in [386, 448] {
-                let place = crate::screen::place((width, 256), window, needed(window));
+                let place = crate::screen::place((width, 256), window, needed(window), 1.0);
                 let spots = spots(title, window, place);
                 assert_eq!(spots.len(), if title == Title::HotelDusk { 5 } else { 6 });
                 for spot in &spots {

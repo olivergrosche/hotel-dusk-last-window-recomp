@@ -36,6 +36,8 @@ pub struct Input {
     pub fast : bool,
     /// The game is slower than the console: the next picture need not be drawn.
     pub late : bool,
+    /// Texts shall be there at once.
+    pub instant : bool,
 }
 
 /// A pixel of a finished screen. `color` alone is the picture of the DS, unless

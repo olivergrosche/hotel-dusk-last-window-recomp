@@ -12,6 +12,7 @@ mod dispatch;
 mod dma;
 mod geometry;
 pub mod gpu;
+mod instant;
 mod interpret;
 mod io;
 pub mod language;

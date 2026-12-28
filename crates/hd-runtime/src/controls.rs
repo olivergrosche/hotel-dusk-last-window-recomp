@@ -75,6 +75,9 @@ const SHARP : &str = "DRAWINGS";
 const TEXT : &str = "TEXT";
 const FULL : &str = "FULLSCREEN";
 const GAP : &str = "PAGE_GAP";
+const SIZE : &str = "SIZE";
+const COVERS : &str = "BUTTONS_ON_PAGES";
+const INSTANT : &str = "INSTANT_TEXT";
 const VOLUME : &str = "VOLUME";
 const LANGUAGE : &str = "LANGUAGE";
 const GAME_LANGUAGE : &str = "GAME_LANGUAGE";
@@ -87,6 +90,8 @@ pub const THIN_GAP : u8 = 4;
 pub const HINGE : u8 = 64;
 /// The first gap: the pages lie next to each other, with a line between them.
 const FIRST_GAP : u8 = 2;
+/// The pages are not made smaller than this, in percent.
+pub const SMALLEST : u8 = 50;
 /// Begins the lines for the gamepad.
 const PAD : &str = "PAD ";
 const NO_PAD : &str = "None";
@@ -270,6 +275,12 @@ pub struct Settings {
     pub full : bool,
     /// Between the pages, from 0 to `HINGE`.
     pub gap : u8,
+    /// Of the pages, in percent of the largest that fits.
+    pub size : u8,
+    /// Whether the buttons on the screen may lie on the pages, which are larger then.
+    pub covers : bool,
+    /// Whether a text is there at once, not letter by letter.
+    pub instant : bool,
     /// In percent.
     pub volume : u8,
     /// The language of the menu.
@@ -288,6 +299,9 @@ impl Default for Settings {
             text : false,
             full : false,
             gap : FIRST_GAP,
+            size : 100,
+            covers : false,
+            instant : false,
             volume : 100,
             menu : language::get(),
             game : if language::get() == Language::German { GameLanguage::German } else { GameLanguage::English },
@@ -367,6 +381,9 @@ impl Settings {
                 TEXT => settings.text = word == "yes",
                 FULL => settings.full = word == "yes",
                 GAP => settings.gap = word.parse().map_or(settings.gap, |gap : u8| gap.min(HINGE)),
+                SIZE => settings.size = word.parse().map_or(settings.size, |size : u8| size.clamp(SMALLEST, 100)),
+                COVERS => settings.covers = word == "yes",
+                INSTANT => settings.instant = word == "yes",
                 VOLUME => settings.volume = word.parse().map_or(settings.volume, |volume : u8| volume.min(100)),
                 // With everything else it stays as it is
                 LANGUAGE => settings.menu = LANGUAGES.iter().find(|(_, short, _)| *short == word).map_or(settings.menu, |(menu, ..)| *menu),
@@ -401,10 +418,10 @@ impl Settings {
             format!("{name} = {:?}{letter}\n", key.code)
         });
         let pads = LIST.iter().zip(&self.pads).map(|((name, ..), pad)| format!("{PAD}{name} = {}\n", pad.map_or(NO_PAD.into(), |pad| format!("{pad:?}"))));
-        let [soft, sharp, text, full] = [self.soft, self.sharp, self.text, self.full].map(|on| if on { "yes" } else { "no" });
+        let [soft, sharp, text, full, covers, instant] = [self.soft, self.sharp, self.text, self.full, self.covers, self.instant].map(|on| if on { "yes" } else { "no" });
         let language = LANGUAGES.iter().find(|(menu, ..)| *menu == self.menu).map_or("en", |(_, short, _)| short);
         let game = GAME_LANGUAGES.iter().find(|(game, ..)| *game == self.game).map_or("en", |(_, short, _)| short);
-        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.volume);
+        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{SIZE} = {}\n{COVERS} = {covers}\n{INSTANT} = {instant}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.size, self.volume);
         [LAYOUT.to_string()].into_iter().chain(keys).chain(pads).chain([rest]).collect()
     }
 }
@@ -474,7 +491,7 @@ mod tests {
     /// What is written is read back, also after keys have changed places.
     #[test]
     fn file() {
-        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, menu : Language::Turkish, game : GameLanguage::Spanish, ..Settings::default() };
+        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, size : 80, covers : true, instant : true, volume : 35, menu : Language::Turkish, game : GameLanguage::Spanish, ..Settings::default() };
         settings.set_pad(0, Pad::RightThumb);
         settings.set_pad(3, Pad::East);
         settings.set_key(3, Key::new(KeyCode::Quote, Some('i')).unwrap());
@@ -491,6 +508,7 @@ mod tests {
         assert_eq!((odd.volume, odd.pads[..2].to_vec()), (100, vec![Some(Pad::East), Some(Pad::South)]));
         assert_eq!(Settings::read("VOLUME = -1\n").volume, 100);
         assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [FIRST_GAP, 5, HINGE, FIRST_GAP, FIRST_GAP]);
+        assert_eq!(["SIZE = 70", "SIZE = 3", "SIZE = 200", "SIZE = x"].map(|text| Settings::read(text).size), [70, SMALLEST, 100, 100]);
         assert_eq!(["en", "de", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).menu), [Language::English, Language::German, Language::Turkish, Language::English]);
         assert_eq!(["fr", "tr", ""].map(|word| Settings::read(&format!("GAME_LANGUAGE = {word}")).game), [GameLanguage::French, GameLanguage::English, GameLanguage::English]);
     }

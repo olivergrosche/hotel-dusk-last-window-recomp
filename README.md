@@ -49,7 +49,8 @@ button for the other one.
 
 **Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
 your ROMs. Play with your fingers on the right page; the buttons are next to the
-pages, and "Fast" stays on until you touch it again. The saved games are inside the app and are deleted with it, so export yours
+pages, and "Fast" stays on until you touch it again. The saved games are inside the
+app and are deleted with it, so export yours
 before you uninstall it.
 
 The two screens are the pages of a book, as on the console: the pen works on the right

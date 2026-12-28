@@ -23,10 +23,11 @@ pub struct Place {
 }
 
 /// The largest place with the right shape, in the middle of the window. To its
-/// left and right at least `room` stays free, for the buttons.
-pub fn place(picture : (u32, u32), window : (u32, u32), room : f32) -> Place {
+/// left and right at least `room` stays free, for the buttons. `part` of that size
+/// is used.
+pub fn place(picture : (u32, u32), window : (u32, u32), room : f32, part : f32) -> Place {
     let factor = |window : f32, picture : u32| window / picture as f32;
-    let scale = factor(window.0 as f32 - 2.0 * room, picture.0).min(factor(window.1 as f32, picture.1));
+    let scale = factor(window.0 as f32 - 2.0 * room, picture.0).min(factor(window.1 as f32, picture.1)) * part;
     let border = |window : u32, picture : u32| ((window as f32 - picture as f32 * scale) / 2.0).floor();
     Place { left : border(window.0, picture.0), top : border(window.1, picture.1), scale }
 }
@@ -85,6 +86,9 @@ pub struct Screen {
     /// For `enlarged`, `finished` and the window.
     clocks : [Clock; 3],
     shared : Arc<Mutex<Large>>,
+    /// See `set_size`.
+    part : f32,
+    covers : bool,
 }
 
 /// What is drawn with a function of screen.wgsl.
@@ -181,6 +185,8 @@ impl Screen {
         let mut screen = Screen {
             instance, surface : Some(surface), config, device, queue, pipelines, picture, enlarged, finished, has_large, colors, networks, work, work_for, sent, has_letters, drawn, is_drawn, large, inks, shapes, sampler,
             settings, menu, clocks, shared,
+            part : 1.0,
+            covers : false,
         };
         screen.follow_scale();
         Ok((screen, painter))
@@ -247,9 +253,17 @@ impl Screen {
         }
     }
 
+    /// How large the pages are, from 0 to 1, and whether the buttons may cover them.
+    pub fn set_size(&mut self, part : f32, covers : bool) {
+        if (part, covers) != (self.part, self.covers) {
+            (self.part, self.covers) = (part, covers);
+            self.follow_scale();
+        }
+    }
+
     pub fn place(&self) -> Place {
         let window = (self.config.width, self.config.height);
-        place((self.picture.width(), self.picture.height()), window, buttons::room(window))
+        place((self.picture.width(), self.picture.height()), window, if self.covers { 0.0 } else { buttons::room(window) }, self.part)
     }
 
     /// Replaces the picture.
@@ -507,10 +521,11 @@ mod tests {
     /// middle.
     #[test]
     fn picture_fits_the_window() {
-        assert_eq!(place((100, 50), (200, 100), 0.0), Place { left : 0.0, top : 0.0, scale : 2.0 });
-        assert_eq!(place((100, 50), (350, 100), 0.0), Place { left : 75.0, top : 0.0, scale : 2.0 });
-        assert_eq!(place((100, 50), (150, 200), 0.0), Place { left : 0.0, top : 62.0, scale : 1.5 });
-        assert_eq!(place((100, 50), (200, 100), 25.0), Place { left : 25.0, top : 12.0, scale : 1.5 });
+        assert_eq!(place((100, 50), (200, 100), 0.0, 1.0), Place { left : 0.0, top : 0.0, scale : 2.0 });
+        assert_eq!(place((100, 50), (350, 100), 0.0, 1.0), Place { left : 75.0, top : 0.0, scale : 2.0 });
+        assert_eq!(place((100, 50), (150, 200), 0.0, 1.0), Place { left : 0.0, top : 62.0, scale : 1.5 });
+        assert_eq!(place((100, 50), (200, 100), 25.0, 1.0), Place { left : 25.0, top : 12.0, scale : 1.5 });
+        assert_eq!(place((100, 50), (200, 100), 0.0, 0.5), Place { left : 50.0, top : 25.0, scale : 1.0 });
     }
 
     /// The graphics card understands both shaders of the window. Mistakes in
