@@ -107,8 +107,8 @@ stops, please open an issue with `data/error.log` and say where you were.
   longer busy.
 - The F1 menu has a switch for that ("Sharpen people and drawings"), and two more
   that are off at first: smooth text, and smooth textures in the 3D scenes.
-- The gap between the two pages is as wide as the hinge of the console, so that the
-  pictures that cover both pages line up. The F1 menu makes it narrower.
+- The two pages are next to each other. The menu can move them apart, up to the width
+  of the hinge of the console: then the pictures that cover both pages line up.
 - The camera stands still where it shook a little on the console, and people leave
   no trail when they walk.
 - The text, the puzzles and the usual speed are the same.

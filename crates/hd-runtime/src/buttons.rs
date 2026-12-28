@@ -60,12 +60,24 @@ pub struct Spot {
     pub half : (f32, f32),
 }
 
+/// Half the width of the smallest button, for a window of the height 1.
+const SMALLEST : f32 = 0.055;
+
+/// What stays free on each side of the pages in a window of this size, so that the
+/// buttons never cover them.
+pub fn room(window : (u32, u32)) -> f32 {
+    if HAS_BUTTONS { needed(window) } else { 0.0 }
+}
+
+fn needed(window : (u32, u32)) -> f32 {
+    window.1 as f32 * SMALLEST * 2.2
+}
+
 /// All buttons in a window of this size, whose pages are at `place`. They are as
-/// wide as the room next to the pages, but never too small for a finger; then
-/// they cover a bit of the pages.
+/// wide as the room next to the pages, but never too small for a finger.
 pub fn spots(title : Title, window : (u32, u32), place : Place) -> Vec<Spot> {
     let (width, height) = (window.0 as f32, window.1 as f32);
-    let half = (place.left * 0.42).clamp(height * 0.06, height * 0.1);
+    let half = (place.left * 0.42).clamp(height * SMALLEST, height * 0.1);
     let across = [half * 1.15, width - half * 1.15];
     let side = |(x, buttons) : (f32, &'static [Button])| {
         let rows = buttons.iter().enumerate();
@@ -84,20 +96,24 @@ pub fn at(spots : &[Spot], (x, y) : (f32, f32)) -> Option<Button> {
 mod tests {
     use super::*;
 
-    /// Every button can be hit, all are inside of the window, and between the
-    /// pages there is none.
+    /// Every button can be hit, all are inside of the window, and none covers the
+    /// pages, however far they are apart.
     #[test]
     fn on_a_phone_and_a_tablet() {
-        let windows = [(2400, 1080), (1280, 720), (2048, 1536)];
+        let windows = [(2400, 1080), (1280, 720), (2048, 1536), (2400, 1504)];
         for (title, window) in hd_rom::TITLES.into_iter().flat_map(|title| windows.map(|window| (title, window))) {
-            let place = crate::screen::place((448, 256), window);
-            let spots = spots(title, window, place);
-            assert_eq!(spots.len(), if title == Title::HotelDusk { 5 } else { 6 });
-            for spot in &spots {
-                assert_eq!(at(&spots, spot.middle), Some(spot.button));
-                assert!(spot.middle.0 >= spot.half.0 && spot.middle.0 + spot.half.0 <= window.0 as f32);
+            for width in [386, 448] {
+                let place = crate::screen::place((width, 256), window, needed(window));
+                let spots = spots(title, window, place);
+                assert_eq!(spots.len(), if title == Title::HotelDusk { 5 } else { 6 });
+                for spot in &spots {
+                    assert_eq!(at(&spots, spot.middle), Some(spot.button));
+                    assert!(spot.middle.0 >= spot.half.0 && spot.middle.0 + spot.half.0 <= window.0 as f32);
+                    let right = place.left + width as f32 * place.scale;
+                    assert!(spot.middle.0 + spot.half.0 <= place.left || spot.middle.0 - spot.half.0 >= right);
+                }
+                assert_eq!(at(&spots, (window.0 as f32 / 2.0, window.1 as f32 / 2.0)), None);
             }
-            assert_eq!(at(&spots, (window.0 as f32 / 2.0, window.1 as f32 / 2.0)), None);
         }
     }
 }

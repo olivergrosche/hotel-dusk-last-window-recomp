@@ -83,8 +83,10 @@ const GAME_LANGUAGE : &str = "GAME_LANGUAGE";
 pub const THIN_GAP : u8 = 4;
 /// The game places a picture that covers both pages 256 pixels apart, not 192,
 /// and never draws the part behind the hinge of the console. Such pictures line
-/// up with this gap, which is the first one.
+/// up with this gap, which is the widest one.
 pub const HINGE : u8 = 64;
+/// The first gap: the pages lie next to each other, with a line between them.
+const FIRST_GAP : u8 = 2;
 /// Begins the lines for the gamepad.
 const PAD : &str = "PAD ";
 const NO_PAD : &str = "None";
@@ -285,7 +287,7 @@ impl Default for Settings {
             sharp : true,
             text : false,
             full : false,
-            gap : HINGE,
+            gap : FIRST_GAP,
             volume : 100,
             menu : language::get(),
             game : if language::get() == Language::German { GameLanguage::German } else { GameLanguage::English },
@@ -488,7 +490,7 @@ mod tests {
         let odd = Settings::read("VOLUME = 101\nPAD A = Mode\nPAD C = South\nPAD B = South\n");
         assert_eq!((odd.volume, odd.pads[..2].to_vec()), (100, vec![Some(Pad::East), Some(Pad::South)]));
         assert_eq!(Settings::read("VOLUME = -1\n").volume, 100);
-        assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [HINGE, 5, HINGE, HINGE, HINGE]);
+        assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [FIRST_GAP, 5, HINGE, FIRST_GAP, FIRST_GAP]);
         assert_eq!(["en", "de", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).menu), [Language::English, Language::German, Language::Turkish, Language::English]);
         assert_eq!(["fr", "tr", ""].map(|word| Settings::read(&format!("GAME_LANGUAGE = {word}")).game), [GameLanguage::French, GameLanguage::English, GameLanguage::English]);
     }

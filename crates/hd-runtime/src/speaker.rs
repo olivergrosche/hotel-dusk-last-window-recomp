@@ -19,7 +19,13 @@ const START : usize = SAMPLE_RATE as usize * if cfg!(target_os = "android") { 90
 /// The queue may grow to this many samples, about 150 ms.
 const FULL : usize = SAMPLE_RATE as usize * 150 / 1000;
 /// The same while the game runs faster, when it is always longer.
-const FAST_FULL : usize = 2 * FULL;
+const FAST_FULL : usize = 3 * FULL;
+/// While the game runs faster, so much of its sound is played as it is, about
+/// 120 ms, and then the rest of the queue is skipped.
+const PIECE : usize = SAMPLE_RATE as usize * 120 / 1000;
+/// The end of one piece and the start of the next are mixed for about 20 ms, so
+/// that there is no crack between them.
+const MIXED : usize = SAMPLE_RATE as usize * 20 / 1000;
 
 /// The window changes this while the sound plays.
 #[derive(Default)]
@@ -42,10 +48,10 @@ struct Queue {
     samples : VecDeque<[i16; 2]>,
     playing : bool,
     is_fast : bool,
-    /// So many samples more than one are used for each that is played, and what
-    /// is left of the last one.
-    more : f32,
-    rest : f32,
+    /// How much of a piece was played.
+    played : usize,
+    /// How the last piece would go on.
+    end : VecDeque<[i16; 2]>,
 }
 
 impl Queue {
@@ -63,12 +69,10 @@ impl Queue {
     fn take(&mut self, levels : &mut [i16], is_fast : bool) {
         self.playing |= self.samples.len() >= START;
         self.is_fast = is_fast;
-        // Nobody knows how fast the PC can run the game. The queue shows it:
-        // the longer it gets, the faster it is played. Slowly, since the pitch
-        // changes with it
-        let more = if is_fast { (self.samples.len() as f32 / START as f32 - 1.0).max(0.0) } else { 0.0 };
-        self.more = if is_fast { self.more + (more - self.more) * 0.1 } else { 0.0 };
         for pair in levels.chunks_exact_mut(2) {
+            if is_fast && self.played >= PIECE {
+                self.skip();
+            }
             let sample = if self.playing { self.next() } else { None };
             self.playing = sample.is_some();
             pair.copy_from_slice(&sample.unwrap_or_default());
@@ -77,14 +81,24 @@ impl Queue {
 }
 
 impl Queue {
-    /// The next sample, or the middle of the next few.
+    /// Leaves out what is too much. Nobody knows how fast the PC can run the game,
+    /// but the queue shows it. Playing it faster instead would change the pitch,
+    /// and with every change of the speed again: like a scratched record.
+    fn skip(&mut self) {
+        let more = self.samples.len().saturating_sub(START);
+        if more >= MIXED {
+            self.end = self.samples.drain(..more).take(MIXED).collect();
+            self.played = 0;
+        }
+    }
+
+    /// The next sample, at the start of a piece mixed with the end of the last one.
     fn next(&mut self) -> Option<[i16; 2]> {
-        self.rest += self.more;
-        let count = 1 + self.rest as usize;
-        self.rest = self.rest.fract();
-        let count = count.min(self.samples.len());
-        let sum = self.samples.drain(..count).fold([0; 2], |sum, sample| [0, 1].map(|n| sum[n] + sample[n] as i32));
-        (count > 0).then(|| sum.map(|sum| (sum / count as i32) as i16))
+        let sample = self.samples.pop_front()?;
+        self.played = self.played.saturating_add(1);
+        let old = self.end.len() as i32;
+        let Some(end) = self.end.pop_front() else { return Some(sample) };
+        Some([0, 1].map(|n| ((end[n] as i32 * old + sample[n] as i32 * (MIXED as i32 - old)) / MIXED as i32) as i16))
     }
 }
 
@@ -144,21 +158,28 @@ mod tests {
         assert_eq!(take(&mut queue, 10), [[0, 0]; 10]);
     }
 
-    /// Three times the sound in the same time: it is played faster, without a
-    /// gap, and as the game slows down again it is played as it is.
+    /// Three times the sound in the same time: it keeps its pitch, there is no gap
+    /// and no crack, and as the game slows down again it is played as it is.
     #[test]
     fn faster() {
+        // A tone, whose steps show both the pitch and a crack
+        let tone = |n : usize| ((n as f32 * 0.05).sin() * 10_000.0) as i16;
         let mut queue = Queue::default();
-        let mut levels = [0; 2 * 300];
-        let mut gaps = 0;
+        let (mut played, mut levels) = (Vec::new(), [0; 2 * 300]);
         for n in 0..400 {
-            queue.push(&[[1000, -1000]; 900]);
+            queue.push(&(n * 900..(n + 1) * 900).map(|n| [tone(n); 2]).collect::<Vec<_>>());
+            assert!(queue.samples.len() <= FAST_FULL);
             queue.take(&mut levels, true);
-            gaps += (n > 5 && levels.contains(&0)) as usize;
+            played.extend(levels.chunks_exact(2).map(|pair| pair[0]));
         }
-        assert_eq!(gaps, 0);
-        assert!((1.9..2.1).contains(&queue.more) && queue.samples.len() < FAST_FULL, "{} {}", queue.more, queue.samples.len());
+        let played = &played[3000..];
+        assert!(played.windows(2).all(|pair| (pair[0] as i32 - pair[1] as i32).abs() < 1500));
+        let waves = played.windows(2).filter(|pair| pair[0] < 0 && pair[1] >= 0).count() as f32;
+        let wanted = played.len() as f32 * 0.05 / std::f32::consts::TAU;
+        assert!((0.93..1.07).contains(&(waves / wanted)), "{waves} {wanted}");
+        assert!(played.windows(50).all(|part| part.iter().any(|level| *level != 0)));
         queue.samples = samples(1..START + 1).into();
+        queue.end.clear();
         assert_eq!(take(&mut queue, 10), samples(1..11));
     }
 

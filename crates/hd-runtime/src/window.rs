@@ -640,7 +640,7 @@ fn open(events : &ActiveEventLoop, title : Title, gap : u8) -> Result<(Arc<Windo
     }
     let monitor = events.primary_monitor().or_else(|| events.available_monitors().next()).ok_or("monitör yok")?;
     let room = monitor.size();
-    let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5)).scale.max(1.0);
+    let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5), 0.0).scale.max(1.0);
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
         .with_title(title.name())

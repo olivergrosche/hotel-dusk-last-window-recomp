@@ -7,6 +7,7 @@ use hd_runtime::clock::Clock;
 use hd_runtime::gpu::{self, Large, Painter, Spared};
 use hd_runtime::letters::{CELL, SLOTS};
 use hd_runtime::network::{self, Network, Work};
+use crate::buttons;
 use hd_runtime::video::Shown;
 use std::sync::{Arc, Mutex};
 use wgpu::*;
@@ -21,10 +22,11 @@ pub struct Place {
     pub scale : f32,
 }
 
-/// The largest place with the right shape, in the middle of the window.
-pub fn place(picture : (u32, u32), window : (u32, u32)) -> Place {
-    let factor = |window : u32, picture : u32| window as f32 / picture as f32;
-    let scale = factor(window.0, picture.0).min(factor(window.1, picture.1));
+/// The largest place with the right shape, in the middle of the window. To its
+/// left and right at least `room` stays free, for the buttons.
+pub fn place(picture : (u32, u32), window : (u32, u32), room : f32) -> Place {
+    let factor = |window : f32, picture : u32| window / picture as f32;
+    let scale = factor(window.0 as f32 - 2.0 * room, picture.0).min(factor(window.1 as f32, picture.1));
     let border = |window : u32, picture : u32| ((window as f32 - picture as f32 * scale) / 2.0).floor();
     Place { left : border(window.0, picture.0), top : border(window.1, picture.1), scale }
 }
@@ -246,7 +248,8 @@ impl Screen {
     }
 
     pub fn place(&self) -> Place {
-        place((self.picture.width(), self.picture.height()), (self.config.width, self.config.height))
+        let window = (self.config.width, self.config.height);
+        place((self.picture.width(), self.picture.height()), window, buttons::room(window))
     }
 
     /// Replaces the picture.
@@ -504,9 +507,10 @@ mod tests {
     /// middle.
     #[test]
     fn picture_fits_the_window() {
-        assert_eq!(place((100, 50), (200, 100)), Place { left : 0.0, top : 0.0, scale : 2.0 });
-        assert_eq!(place((100, 50), (350, 100)), Place { left : 75.0, top : 0.0, scale : 2.0 });
-        assert_eq!(place((100, 50), (150, 200)), Place { left : 0.0, top : 62.0, scale : 1.5 });
+        assert_eq!(place((100, 50), (200, 100), 0.0), Place { left : 0.0, top : 0.0, scale : 2.0 });
+        assert_eq!(place((100, 50), (350, 100), 0.0), Place { left : 75.0, top : 0.0, scale : 2.0 });
+        assert_eq!(place((100, 50), (150, 200), 0.0), Place { left : 0.0, top : 62.0, scale : 1.5 });
+        assert_eq!(place((100, 50), (200, 100), 25.0), Place { left : 25.0, top : 12.0, scale : 1.5 });
     }
 
     /// The graphics card understands both shaders of the window. Mistakes in
