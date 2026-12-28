@@ -41,7 +41,6 @@ const USAGE : &str = "kullanım / usage: hd-runtime <rom.nds> [kare sayısı [so
 kare sayısı verilirse pencere açılmaz";
 
 fn main() -> ExitCode {
-    #[cfg(not(target_os = "android"))]
     language::detect();
     if PACKAGE && let Ok(file) = settings_file(Path::new("")) {
         language::set(controls::Settings::open(&file).menu);

@@ -1,48 +1,56 @@
-# Hotel Dusk: Room 215 Recompiled
+# Hotel Dusk & Last Window Recompiled
 
-An unofficial PC and Android version of the Nintendo DS game *Hotel Dusk: Room
-215*. It is a static recompilation: the ARM9 code of the game is translated to C
-and compiled for your device, and a runtime written in Rust does what the
-console did.
+An unofficial PC and Android version of two Nintendo DS games: *Hotel Dusk: Room
+215* and its sequel *Last Window: The Secret of Cape West*. One program plays both.
+It is a static recompilation: the ARM9 code of a game is translated to C and
+compiled for your device, and a runtime written in Rust does what the console did.
 
-<a href="https://recomplauncher.com/game/hotel-dusk-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+This is a fork of [Hotel Dusk: Room 215 Recompiled](https://github.com/ygtefemir/hotel_dusk-recomp)
+by ygtefemir, who made the recompiler and the runtime. Here Last Window, German menus
+and one program for both games were added. If you only want to play Hotel Dusk, have a
+look at the original, too.
+
+**There are no game files here.** You need the ROM of your own copy, and the game is
+translated on your own PC or phone. This project is not connected with Nintendo or
+Cing.
 
 ![Kyle Hyde and Dunning talk, one on each page of the book](docs/images/talk.jpg)
-
-**There are no game files here.** You need the ROM of your own copy, and the
-game is translated on your own PC or phone. This project is not connected with
-Nintendo or Cing.
 
 ## What it adds
 
 - Sharper people and drawings, and 3D scenes in the size of the window
 - **Fast forward**, up to three times the usual speed
 - **Past dialogue**: read again what people said
+- A button that **skips a puzzle** if you are stuck
 - **Copies of your saved games**, made before the game saves over the old one
 - **Patches**: put a translation into a folder, your ROM file stays as it is
 - Keyboard, mouse and gamepad, with keys you can change, and full screen
 - A version for Android phones and tablets
-- **Five languages**: English, French, German, Italian and Spanish, all from your
-  own ROM
-- A button that skips a puzzle if you are stuck
-- **Achievements**, if you start the game from RecompLauncher
+- The games in English, French, German, Italian and Spanish, all from your own ROM;
+  the menu in English, German and Turkish
 
 ## How to play
 
-1. You need the **European version** of the game as an `.nds` or `.zip` file. Its
-   game code is `AWIP`. Other versions do not work.
-2. Download the zip for Windows from the releases and unpack it into a folder.
-3. Start `HotelDusk.exe` and choose your ROM. The first start takes a few
-   seconds longer.
+You need the **European version** of a game as an `.nds` or `.zip` file. Other
+versions do not work.
 
-[RecompLauncher](https://recomplauncher.com/game/hotel-dusk-recomp) can do the
-download and the updates for you. You choose your ROM there.
+| Game | Code |
+| --- | --- |
+| Hotel Dusk: Room 215 | `AWIP` |
+| Last Window: The Secret of Cape West | `YLUP` |
 
-It needs 64-bit Windows 10 or 11. Linux and the Steam Deck have not been tried.
-For phones and tablets, see [Android](#android).
+**Windows** (64-bit, 10 or 11): unpack the zip into a folder, start
+`HotelDuskLastWindow.exe` and choose your ROM. The first start takes a few seconds
+longer. Later the program starts the game that you played last, and the F1 menu has a
+button for the other one.
 
-The two screens are the pages of a book, as on the console: the pen works on
-the right page.
+**Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
+your ROMs. Play with your fingers on the right page; the buttons are next to the
+pages. The saved games are inside the app and are deleted with it, so export yours
+before you uninstall it.
+
+The two screens are the pages of a book, as on the console: the pen works on the right
+page.
 
 | | Keyboard and mouse | Gamepad (Xbox names) |
 | --- | --- | --- |
@@ -59,89 +67,32 @@ the right page.
 | Menu | F1 | Start and Select together |
 | Full screen | F11 or Alt+Enter | in the menu |
 
-The game is played with the pen. The D-pad walks. When a text waits,
-a touch anywhere goes on, and so do A and R.
-B, X, Y and L are not used if you play right-handed.
-
-Keys, picture, sound and languages can be changed in the menu. The game says at the
-start how it opens.
-
-![The F1 menu: keys, picture, gap between the pages, volume and languages](docs/images/menu.png)
-
-### Languages
-
-The European version has five languages: English, French, German, Italian and
-Spanish. Choose one under "Game language" in the F1 menu and restart the game.
-Your saved games work in all of them. The menu itself is in English or Turkish.
-
-A translation patch usually replaces the English texts, so leave the game
-language on English to see it.
+The F1 menu changes keys, picture, sound and languages. The language of the game
+changes after a restart.
 
 ### Puzzles that need more than the pen
 
-- **Two switches at once.** On the console you push them with two fingers. With
-  the mouse:
-  1. Point at the lower part of the left switch and hold the **right** button.
-  2. Keep holding it, point at the right switch and hold the **left** button too.
-  3. Keep holding both and move the mouse up.
+- **Two things at once.** Point at one and hold the **right** button. Keep holding it,
+  point at the other and hold the **left** button too. Then move the mouse. On a
+  touchpad, hold V and C instead; with a gamepad, L3 and then RT.
+- **Closing the console.** Hold Space for a moment.
+- **Blowing.** Hold M. The game does not listen to the microphone of the PC.
+- **Stuck?** While a puzzle is open, the F1 menu has the button "Skip this puzzle".
+  The story goes on as if you had solved it.
 
-  On a touchpad, hold V instead of the right button and C instead of the left.
-  With a gamepad, hold L3 and then RT, and move with the right stick.
-- **Closing the console.** Some puzzles want it closed for a moment: hold Space.
-- **Blowing.** Some want you to blow into the microphone: hold M. The game does
-  not listen to the microphone of the PC.
-- **Stuck?** While a puzzle is open, the F1 menu has the button "Skip this
-  puzzle". The story goes on as if you had solved it.
+### Your files
 
-### Fast forward and past dialogue
+Everything of yours is in the folder `data` next to the program: saved games, settings
+and `backups` with older copies of your saved games. Put `.bps` or `.ips` patches into
+`patches` for Hotel Dusk and `patches-last-window` for Last Window. `cache` holds the
+translated code of your games: do not share it.
 
-Hold Tab and the game runs up to three times as fast, music included. How fast it
-gets depends on your PC.
+## How well it works
 
-Press H to read the last 300 things that were said, and who said them. Thoughts
-are in italics. The game waits while the list is open.
-
-![The list of past dialogue over a talk between Hyde and Dunning](docs/images/dialogue.jpg)
-
-### Achievements
-
-RecompLauncher shows and keeps them, so there are none if you start the game on
-its own. A puzzle that you skip does not count. If you skip one or use fast
-forward, the launcher marks what you reach until you close the game as *Casual*.
-
-### Saved games and patches
-
-Everything of yours is in the folder `data` next to the program: the saved games
-and the settings, and two folders.
-
-- **`backups`** has copies of your older saved games. The program makes one
-  before the game saves over the old file, and keeps the last 20. To go back to
-  one, close the game, copy the file into `data` and give it the name of the
-  `.sav` file there.
-- **`patches`** is for translations and other changes. Put `.bps` or `.ips`
-  files into it and start the game. They are used in the order of their names,
-  and your ROM file stays as it is. To play without a patch, take it out again.
-
-## Android
-
-It needs Android 8 or newer, a 64-bit ARM processor and a graphics chip with
-Vulkan.
-
-1. Download the `.apk` file from the releases and open it on the device. Android
-   asks if you want to allow apps from this source.
-2. Choose your ROM in the app. It is translated on the device, so the first start
-   takes longer.
-
-Play with your fingers on the right page. Next to the pages are buttons for the
-menu, past dialogue, fast forward, blowing and closing the lid.
-
-The first page of the app can also add a patch and import or export your saved
-game, for example one from the PC. The saved games are inside the app and are
-deleted with it, so export yours before you uninstall it.
-
-Everything is in English at first, and the menu changes that. The drawings of the
-people are not redrawn by the neural network there, because phones are too slow
-for it. It has been tried on one tablet and very few phones so far.
+Hotel Dusk can be played to the end in the original project. Last Window has been
+played by a test script and by one player for some time, but **not to the end yet**.
+All 41 puzzles on its list were skipped once, and the story went on. If something
+stops, please open an issue with `data/error.log` and say where you were.
 
 ## What is different from the console
 
@@ -155,7 +106,8 @@ for it. It has been tried on one tablet and very few phones so far.
   that are off at first: smooth text, and smooth textures in the 3D scenes.
 - The gap between the two pages is as wide as the hinge of the console, so that the
   pictures that cover both pages line up. The F1 menu makes it narrower.
-- The camera stands still where it shook a little on the console.
+- The camera stands still where it shook a little on the console, and people leave
+  no trail when they walk.
 - The text, the puzzles and the usual speed are the same.
 
 The reception desk, with the default settings:
@@ -178,12 +130,11 @@ cargo run --release -p hd-recomp -- <rom.nds> --translate
 cargo run --release -p hd-runtime -- <rom.nds>
 ```
 
-The first command writes the translated code to `generated/`, which stays on
-your PC, and the second one compiles it into the program. The release for
-players is made by `tools/package.ps1`. It contains no code of the game: the
-program translates the ROM itself and compiles it with
-[TinyCC](https://bellard.org/tcc/). `tools/package-android.ps1` makes the app for
-Android in the same way.
+The first command writes the translated code to `generated/` or, for Last Window,
+`generated-lw/`. Both stay on your PC, and the second command compiles them into the
+program. The releases for players are made by `tools/package.ps1` and
+`tools/package-android.ps1`. They contain no code of the games: the program translates
+the ROM itself and compiles it with [TinyCC](https://bellard.org/tcc/).
 
 | | |
 | --- | --- |

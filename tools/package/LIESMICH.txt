@@ -1,0 +1,25 @@
+Hotel Dusk: Room 215 und Last Window für den PC (inoffiziell)
+
+Die Spiele sind nicht dabei. Du brauchst die ROM deines eigenen Spiels, von einem
+oder beiden, in der europäischen Fassung als .nds oder .zip:
+  Hotel Dusk: Room 215                          Kürzel AWIP
+  Last Window: Das Geheimnis von Cape West      Kürzel YLUP
+
+START
+1. Entpacke die Zip-Datei in einen Ordner. In der Zip-Datei läuft das Programm nicht.
+2. Starte HotelDuskLastWindow.exe und wähle deine ROM. Beim ersten Mal wird das
+   Spiel auf deinem PC übersetzt, das dauert ein paar Sekunden.
+Das Programm startet das zuletzt gespielte Spiel. Im Menü (F1) gibt es einen Knopf
+für das andere. Für eine andere ROM zieh die Datei auf HotelDuskLastWindow.exe.
+
+STEUERUNG
+Gespielt wird mit dem Stift: linke Maustaste. Pfeiltasten oder WASD laufen.
+Zwei Dinge zugleich: rechte Maustaste halten, dann mit der linken das andere greifen.
+Zuklappen: Leertaste kurz halten. Pusten: M halten. Vorspulen: Tab halten.
+Dialogverlauf: H. Menü: F1. Vollbild: F11. Alle Tasten lassen sich im Menü ändern.
+Wenn du nicht weiterkommst: Bei offenem Rätsel gibt es im Menü „Dieses Rätsel
+überspringen“.
+
+DATEIEN
+Spielstände und Einstellungen liegen im Ordner data. Behalte ihn beim Update.
+data\cache enthält den übersetzten Code der Spiele: nicht weitergeben.

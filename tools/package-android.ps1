@@ -1,4 +1,4 @@
-# Makes the app for players: target\package\hotel-dusk-<version>-android-arm64.apk
+# Makes the app for players: target\package\hotel-dusk-last-window-<version>-android-arm64.apk
 # Nothing in it comes from the ROM, as in package.ps1. Needs Java, and from the
 # Android SDK the NDK, the build tools and the platform.
 param(
@@ -44,6 +44,7 @@ New-Item -ItemType Directory -Force $downloads, $libraries, $licences, "$work\cl
 $name = $target.Replace('-', '_')
 $flags = "-Clink-arg=--target=$target$oldest", '-Clink-arg=-Wl,-z,max-page-size=16384',
     "--remap-path-prefix=$env:USERPROFILE=home", "--remap-path-prefix=$root=hotel-dusk"
+if ($env:CARGO_HOME) { $flags += "--remap-path-prefix=$($env:CARGO_HOME.Replace('/', '\'))=cargo", "--remap-path-prefix=$($env:CARGO_HOME.Replace('\', '/'))=cargo" }
 $settings = @{
     CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1F
     "CARGO_TARGET_$($name.ToUpper())_LINKER" = "$bin\clang.exe"
@@ -115,7 +116,7 @@ if (-not $Key) {
         Test-Result 'the key'
     }
 }
-$apk = "$out\hotel-dusk-$version-android-$(if ($Processor -eq 'aarch64') { 'arm64' } else { $Processor })$suffix.apk"
+$apk = "$out\hotel-dusk-last-window-$version-android-$(if ($Processor -eq 'aarch64') { 'arm64' } else { $Processor })$suffix.apk"
 & "$tools\zipalign.exe" -f -p 4 "$work\base.apk" "$work\aligned.apk"
 Test-Result 'zipalign'
 java -jar "$tools\lib\apksigner.jar" sign --ks $Key --ks-pass env:HD_KEY_PASSWORD --out $apk "$work\aligned.apk"

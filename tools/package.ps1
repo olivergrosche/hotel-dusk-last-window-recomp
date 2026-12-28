@@ -1,4 +1,4 @@
-# Makes the zip for players: target\package\hotel-dusk-<version>-windows-x64.zip
+# Makes the zip for players: target\package\hotel-dusk-last-window-<version>-windows-x64.zip
 # Nothing in it comes from the ROM. The program is built without the folder
 # generated\, and every player translates the game on their own PC.
 $ErrorActionPreference = 'Stop'
@@ -14,6 +14,7 @@ $program = '--manifest-path', "$root\Cargo.toml", '-p', 'hd-runtime', '--feature
 # (the last rule that fits a path counts)
 $flags = '-Ctarget-feature=+crt-static', '-Clink-arg=/PDBALTPATH:%_PDB%',
     "--remap-path-prefix=$env:USERPROFILE=home", "--remap-path-prefix=$root=hotel-dusk"
+if ($env:CARGO_HOME) { $flags += "--remap-path-prefix=$($env:CARGO_HOME.Replace('/', '\'))=cargo", "--remap-path-prefix=$($env:CARGO_HOME.Replace('\', '/'))=cargo" }
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1F
 cargo build --release @program --target $target
 if ($LASTEXITCODE) { throw 'the program could not be built' }
@@ -21,7 +22,7 @@ Remove-Item Env:CARGO_ENCODED_RUSTFLAGS
 $built = "$root\target\$target\release\hd-runtime.exe"
 if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($built)).Contains("\$env:USERNAME\")) { throw 'a path of this PC is in the program' }
 $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^version = "(.+?)"').Groups[1].Value
-$name = "hotel-dusk-$version-windows-x64"
+$name = "hotel-dusk-last-window-$version-windows-x64"
 $dir = "$out\$name"
 
 New-Item -ItemType Directory -Force $downloads | Out-Null
@@ -31,7 +32,7 @@ $source = Get-Known "$tinycc/tcc-0.9.27.tar.bz2" 'de23af78fca90ce32dff2dd45b3432
 
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
 New-Item -ItemType Directory "$dir\licenses" | Out-Null
-Copy-Item $built "$dir\HotelDusk.exe"
+Copy-Item $built "$dir\HotelDuskLastWindow.exe"
 Copy-Item "$PSScriptRoot\package\*" $dir
 
 # The zip has everything in a folder tcc

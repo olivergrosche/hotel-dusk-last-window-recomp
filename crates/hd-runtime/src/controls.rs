@@ -288,7 +288,7 @@ impl Default for Settings {
             gap : HINGE,
             volume : 100,
             menu : language::get(),
-            game : GameLanguage::default(),
+            game : if language::get() == Language::German { GameLanguage::German } else { GameLanguage::English },
         }
     }
 }

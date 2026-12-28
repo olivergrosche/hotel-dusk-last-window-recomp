@@ -37,6 +37,7 @@ public class Game extends NativeActivity {
     protected void onCreate(Bundle state) {
         try {
             Os.setenv("HD_FILES", getFilesDir().getPath(), true);
+            Os.setenv("HD_LANGUAGE", java.util.Locale.getDefault().getLanguage(), true);
             Os.setenv("HD_LIBRARIES", getApplicationInfo().nativeLibraryDir, true);
             for (String name : new String[] {"HD_ROM", "RECOMPLAUNCHER", "RL_SESSION"}) {
                 String value = getIntent().getStringExtra(name);

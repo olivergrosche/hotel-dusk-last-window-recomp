@@ -1,14 +1,16 @@
-Hotel Dusk: Room 215 for the PC (unofficial)
+Hotel Dusk: Room 215 and Last Window for the PC (unofficial)
 
-The game is not in this package. To play you need the ROM of your own copy:
-the European version, as an .nds or .zip file, with the game code AWIP.
+The games are not in this package. To play you need the ROM of your own copy of
+one or both, the European versions, as an .nds or .zip file:
+  Hotel Dusk: Room 215                   game code AWIP
+  Last Window: The Secret of Cape West   game code YLUP
 
 START
 1. Unpack the zip into a folder. The program does not run inside of the zip.
-2. Open HotelDusk.exe and choose your ROM. The first time, the code of the
-   game is translated on your PC, which takes a few seconds.
-The program remembers your ROM. For another one, drop the file on
-HotelDusk.exe or delete data\rom.txt.
+2. Open HotelDuskLastWindow.exe and choose your ROM. The first time, the code of
+   the game is translated on your PC, which takes a few seconds.
+The program starts the game that you played last. The F1 menu has a button for the
+other one. For another ROM, drop the file on HotelDuskLastWindow.exe.
 
 CONTROLS (the F1 menu changes them)
                    KEYBOARD AND MOUSE  GAMEPAD (Xbox)
@@ -25,41 +27,27 @@ Past dialogue      H                   choose one, or use the menu
 Menu               F1                  Start and Select together
 Full screen        F11 / Alt+Enter     in the menu
 
-The game is played with the pen. The D-pad walks. When a text waits,
-a touch anywhere goes on, and so do A and R.
-B, X, Y and L are not used if you play right-handed.
+The games are played with the pen. The D-pad walks.
 
 PUZZLES THAT NEED MORE THAN THE PEN
-Two switches at once: point at the lower part of the left switch and hold the
-right mouse button. Keep holding it, point at the right switch and hold the
-left button too. Then move the mouse up. On a touchpad, hold V and then C
-instead. With a gamepad, hold L3 and then RT, and move the right stick.
+Two things at once: point at one and hold the right mouse button. Keep holding it,
+point at the other and hold the left button too. Then move the mouse.
 Closing the console: hold Space for a moment.
 Blowing: hold M. The game does not listen to the microphone of the PC.
 Stuck: while a puzzle is open, the F1 menu has the button "Skip this puzzle".
 
-ACHIEVEMENTS
-Start the game from RecompLauncher to get them. The launcher shows and keeps
-them. A skipped puzzle does not count. If you skip one or use fast forward,
-the launcher marks what you reach until you close the game as Casual.
-
-LANGUAGES
-Your ROM has the game in English, French, German, Italian and Spanish. Choose
-"Game language" in the F1 menu and start the game again. Saved games work in
-all of them. A translation patch usually needs English.
-
 PATCHES
-Put translations and other patches (.bps or .ips) into data\patches and start
-the game. They are used in the order of their names. Your ROM stays as it is.
+Put translations and other patches (.bps or .ips) into data\patches for Hotel Dusk
+and data\patches-last-window for Last Window. Your ROM stays as it is.
 
 FILES
 Saved games and settings are in the folder data. Keep it when you update. If
 the program stops with an error, data\error.log says why. data\cache holds the
-translated code of the game: do not share it.
-data\backups has the last 20 copies of older saved games. To go back to one,
-close the game, copy the file into data and give it the name of the .sav file
-there.
+translated code of the games: do not share it.
+data\backups has the last 20 copies of older saved games.
 
 LICENSES
+This program is a fork of Hotel Dusk: Room 215 Recompiled by ygtefemir (MIT):
+https://github.com/ygtefemir/hotel_dusk-recomp
 TinyCC compiles the code (LGPL 2.1). Its license and source code are in the
 folder licenses, with the licenses of the other libraries in the program.

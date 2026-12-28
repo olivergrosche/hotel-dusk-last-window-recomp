@@ -1,5 +1,5 @@
 //! The language of what the program itself says: English, German or Turkish. A PC
-//! says which one, the app for Android starts in English; the menu changes both. The
+//! says which one, and so does a phone; the menu changes it. The
 //! texts of the game come from the ROM, and what only helps to find errors in
 //! the program stays Turkish.
 
@@ -30,13 +30,16 @@ pub fn get() -> Language {
 
 /// Takes the language of the PC. English for everybody who does not read one of the
 /// others.
-#[cfg(not(target_os = "android"))]
 pub fn detect() {
-    set(sys_locale::get_locale().map(|name| of(&name)).unwrap_or_default());
+    #[cfg(not(target_os = "android"))]
+    let name = sys_locale::get_locale();
+    // The Java part of the app says so
+    #[cfg(target_os = "android")]
+    let name = std::env::var("HD_LANGUAGE").ok();
+    set(name.map(|name| of(&name)).unwrap_or_default());
 }
 
 /// Names of languages are like `tr` or `tr-TR`.
-#[cfg(not(target_os = "android"))]
 fn of(name : &str) -> Language {
     let short = name.split(['-', '_']).next().unwrap_or_default();
     LANGUAGES.iter().find(|language| language.1.eq_ignore_ascii_case(short)).map(|language| language.0).unwrap_or_default()

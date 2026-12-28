@@ -1348,6 +1348,32 @@ mod tests {
         assert_eq!(line(&mut mem, 0, 2), ".R");
     }
 
+    /// While the player walks the game mixes each picture with the one before. With
+    /// the graphics card only the new one is stored. Other mixtures stay.
+    #[test]
+    fn no_trail_with_the_graphics_card() {
+        let mut painter = crate::gpu::tests::painter();
+        for has_card in [false, painter.is_some()] {
+            let mut mem = memory(0);
+            mem.video.studio.set_painter(if has_card { painter.take() } else { None });
+            mem.write8(0x0400_0242, 0x80);
+            mem.write32(BASE + DISPCNT, 2 << 16 | 2 << 18);
+            mem.write16(0x0500_0000, 0x1F);
+            mem.video.player = Some(Box::new(Input::default));
+            let mut stored = |factors : u32| {
+                mem.write16(0x0684_0000, 0xFC00);
+                mem.write32(DISPCAPCNT, 0xC032_0000 | factors);
+                line_started(&mut mem, 0);
+                (mem.read16(0x0684_0000), mem.video.walks)
+            };
+            assert_eq!(stored(0x0808), (if has_card { 0x801F } else { 0xBC0F }, true));
+            assert_eq!(stored(0x0C04), (0xDC07, false));
+            if has_card {
+                *painter = mem.video.studio.take_painter();
+            }
+        }
+    }
+
     /// While the game is fast the player sees one picture of `FAST`, but the
     /// game gets every picture that it captures.
     #[test]
