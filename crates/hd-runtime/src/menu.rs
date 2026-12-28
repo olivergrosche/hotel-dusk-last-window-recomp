@@ -5,7 +5,7 @@ use crate::controls::{self, ACTIONS, Key, Settings};
 use crate::buttons::{Button, HAS_BUTTONS, Spot};
 use crate::pad::Button as Pad;
 use crate::screen::Drawing;
-use egui::{Align2, Area, Color32, Event, FontId, Frame, Grid, Id, LayerId, Modal, Modifiers, PointerButton, Pos2, Rect, RichText, ScrollArea, Slider, Ui, ViewportId, vec2};
+use egui::{Align2, Area, Color32, Event, FontId, Frame, Grid, Id, LayerId, Modal, Modifiers, Order, PointerButton, Pos2, Rect, RichText, ScrollArea, Slider, Stroke, Ui, ViewportId, vec2};
 use egui_winit::State;
 use hd_runtime::dialogue::Log;
 use hd_runtime::language::LANGUAGES;
@@ -36,6 +36,9 @@ const NAME_COLOR : Color32 = Color32::from_rgb(255, 173, 115);
 /// Around the menu.
 const MARGIN : i8 = 16;
 
+/// How large the ring of the pointer is.
+const POINTER : f32 = 9.0;
+
 /// So long the game begins with a hint about the menu, and so long the hint takes
 /// to disappear after that.
 const HINT_TIME : Duration = Duration::from_secs(10);
@@ -50,6 +53,8 @@ pub struct Menu {
     /// The player has found the menu and needs no hint.
     is_known : bool,
     page : Page,
+    /// Where the gamepad has moved the pen, if nothing else shows it.
+    pub pointer : Option<PhysicalPosition<f64>>,
     /// Translates the events of the window for egui.
     state : State,
 }
@@ -91,7 +96,7 @@ impl Menu {
     /// `started` is the language in which the game starts now.
     pub fn new(window : &Window, title : Title, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
         let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, None);
-        Menu { is_open : false, hint_start : None, is_known : false, page : Page { title, started, skip, log, ..Page::default() }, state }
+        Menu { is_open : false, hint_start : None, is_known : false, page : Page { title, started, skip, log, ..Page::default() }, pointer : None, state }
     }
 
     pub fn set_open(&mut self, open : bool) {
@@ -173,8 +178,11 @@ impl Menu {
     /// One picture of the menu. The player may change the settings or close
     /// the menu in it.
     pub fn draw(&mut self, window : &Window, settings : &mut Settings) -> Drawing {
-        let Menu { is_open, page, state, .. } = self;
-        picture(state, window, |ui| *is_open &= page.show(ui, settings))
+        let Menu { is_open, page, state, pointer, .. } = self;
+        picture(state, window, |ui| {
+            *is_open &= page.show(ui, settings);
+            show_pointer(ui, *pointer);
+        })
     }
 
     /// Says how the menu opens, but only at the start of the game and until the
@@ -187,6 +195,7 @@ impl Menu {
 
     /// The buttons on the screen, brighter while they are `pushed`.
     pub fn buttons(&mut self, window : &Window, spots : &[Spot], pushed : &[Button]) -> Drawing {
+        let pointer = self.pointer;
         picture(&mut self.state, window, |ui| {
             let scale = ui.ctx().pixels_per_point();
             for spot in spots {
@@ -199,6 +208,7 @@ impl Menu {
                 painter.rect_filled(Rect::from_center_size(middle, size), size.y * 0.2, Color32::from_white_alpha(light));
                 painter.text(middle, Align2::CENTER_CENTER, spot.button.label(), FontId::proportional(size.x * 0.24), Color32::from_white_alpha(200));
             }
+            show_pointer(ui, pointer);
         })
     }
 
@@ -215,6 +225,17 @@ fn letter(key : &KeyEvent) -> Option<char> {
     #[cfg(target_os = "android")]
     let key = &key.logical_key;
     key.to_text().and_then(|text| text.chars().next())
+}
+
+/// A ring where the stick of the gamepad has moved the pen, for devices that show no
+/// mouse.
+fn show_pointer(ui : &Ui, pointer : Option<PhysicalPosition<f64>>) {
+    let Some(pointer) = pointer else { return };
+    let at = Pos2::new(pointer.x as f32, pointer.y as f32) / ui.ctx().pixels_per_point();
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("pointer")));
+    painter.circle_stroke(at, POINTER, Stroke::new(5.0, Color32::BLACK));
+    painter.circle_stroke(at, POINTER, Stroke::new(2.5, NAME_COLOR));
+    painter.circle_filled(at, 2.0, NAME_COLOR);
 }
 
 /// How well the hint can be seen after this time; None when it is over.

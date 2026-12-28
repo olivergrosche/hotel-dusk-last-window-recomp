@@ -420,6 +420,7 @@ impl ApplicationHandler<Event> for Book {
                 press(&mut self.fingers, finger, at);
             }
             WindowEvent::Touch(touch) => {
+                menu.pointer = None;
                 let down = matches!(touch.phase, TouchPhase::Started | TouchPhase::Moved);
                 if HAS_BUTTONS && !was_open && touch.phase == TouchPhase::Started {
                     let size = window.inner_size();
@@ -482,7 +483,7 @@ impl Book {
 
     /// Moves the mouse like the stick of the gamepad says, inside of the window.
     fn steer(&mut self, motion : [f32; 2]) {
-        let Some((window, screen, _)) = &self.open else { return };
+        let Some((window, screen, menu)) = &mut self.open else { return };
         let (place, size) = (screen.place(), window.inner_size());
         // It begins in the middle of the page that feels the pen
         let start = (PAGE_WIDTH as f32 * 1.5 + self.settings.gap as f32, BOOK_HEIGHT as f32 / 2.0);
@@ -491,6 +492,11 @@ impl Book {
         self.mouse = Some(at);
         // Without this the pen still works, but nobody sees where it is
         let _ = window.set_cursor_position(at);
+        // Phones have no mouse that could be moved
+        if HAS_BUTTONS {
+            menu.pointer = Some(at);
+            window.request_redraw();
+        }
     }
 
     /// These buttons of the gamepad are held now.
