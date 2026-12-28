@@ -11,19 +11,47 @@ use std::path::{Path, PathBuf};
 /// The largest cards of the console.
 const MAX_ROM : usize = 512 << 20;
 
+/// So begins a BPS file.
+const BPS : &[u8] = b"BPS1";
+
 /// Applies all patches in the folder in the order of their names. Without the
 /// folder there are none.
 pub fn apply_all(mut rom : Vec<u8>, folder : &Path) -> Result<Vec<u8>, String> {
     for path in patches(folder) {
-        let patch = read(&path)?;
+        rom = apply_file(rom, &path, &read(&path)?)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        rom = apply(rom, &patch).map_err(|reason| say!("{name} yaması uygulanamadı: {reason}", "the patch {name} could not be applied: {reason}"))?;
         eprintln!("{}", say!("yama uygulandı: {name}", "patch applied: {name}"));
     }
     Ok(rom)
 }
 
-fn patches(folder : &Path) -> Vec<PathBuf> {
+/// The same as if the patch `path` in the folder already had the content `new`.
+/// It has to be a BPS file, which notices when something is wrong.
+pub fn apply_with(mut rom : Vec<u8>, path : &Path, new : &[u8]) -> Result<Vec<u8>, String> {
+    if !new.starts_with(BPS) {
+        return Err(say!("inen dosya BPS değil", "the new file is not a BPS file"));
+    }
+    for file in patches(path.parent().unwrap_or(Path::new(""))) {
+        rom = if file == path { apply_file(rom, path, new)? } else { apply_file(rom, &file, &read(&file)?)? };
+    }
+    Ok(rom)
+}
+
+/// What the author has written into a BPS file about it, often nothing.
+pub fn about(patch : &[u8]) -> Option<&[u8]> {
+    let mut rest = patch.strip_prefix(BPS)?;
+    // The sizes of the two ROMs come first
+    let [_, _, length] = [number(&mut rest)?, number(&mut rest)?, number(&mut rest)?];
+    rest.get(..length)
+}
+
+fn apply_file(rom : Vec<u8>, path : &Path, patch : &[u8]) -> Result<Vec<u8>, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    apply(rom, patch).map_err(|reason| say!("{name} yaması uygulanamadı: {reason}", "the patch {name} could not be applied: {reason}"))
+}
+
+/// The patches in the folder in the order of their names.
+pub fn patches(folder : &Path) -> Vec<PathBuf> {
     let is_patch = |path : &PathBuf| path.extension().is_some_and(|end| ["bps", "ips"].iter().any(|known| end.eq_ignore_ascii_case(known)));
     let files = std::fs::read_dir(folder).into_iter().flatten().filter_map(|entry| Some(entry.ok()?.path()));
     let mut files : Vec<_> = files.filter(is_patch).collect();
@@ -34,7 +62,7 @@ fn patches(folder : &Path) -> Vec<PathBuf> {
 /// The first bytes say which kind it is.
 fn apply(rom : Vec<u8>, patch : &[u8]) -> Result<Vec<u8>, String> {
     let damaged = || say!("dosya bozuk", "the file is damaged");
-    if patch.starts_with(b"BPS1") {
+    if patch.starts_with(BPS) {
         bps(&rom, patch)
     } else if let Some(records) = patch.strip_prefix(b"PATCH") {
         ips(rom, records).ok_or_else(damaged)
@@ -199,6 +227,7 @@ mod tests {
         ];
         let patch = file(source, target, &steps);
         assert_eq!(apply(source.to_vec(), &patch).unwrap(), target);
+        assert_eq!([about(&patch), about(&patch[..8]), about(b"PATCHEOF")], [Some(&b"xx"[..]), None, None]);
         // Another ROM, a changed patch, and one that is cut off
         assert!(apply(target.to_vec(), &patch).unwrap_err().contains("another ROM"));
         let mut changed = patch.clone();
@@ -231,6 +260,23 @@ mod tests {
         assert_eq!(apply(b"Hotel".to_vec(), patch).unwrap(), b"Hope--\0!");
         assert_eq!(apply(b"Hotel".to_vec(), &[&patch[..], b"\0\0\x04"].concat()).unwrap(), b"Hope");
         assert!((0..patch.len()).all(|end| apply(b"Hotel".to_vec(), &patch[..end]).is_err()));
+    }
+
+    /// A new patch is tried with the others of the folder, in the place of the
+    /// old one, and has to be a BPS file.
+    #[test]
+    fn new_patch() {
+        let folder = std::env::temp_dir().join(format!("hd-new-patch-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let word = |from : &[u8], to : &[u8]| file(from, to, &[(1, to.len(), to.to_vec())]);
+        std::fs::write(folder.join("1.ips"), b"PATCH\0\0\0\0\x01MEOF").unwrap();
+        let path = folder.join("2.bps");
+        std::fs::write(&path, "old and damaged").unwrap();
+        let with = |new : &[u8]| apply_with(b"Hotel".to_vec(), &path, new);
+        assert_eq!(with(&word(b"Motel", b"Otel")).unwrap(), b"Otel");
+        assert!(with(&word(b"Hotel", b"Otel")).unwrap_err().contains("another ROM"));
+        assert!(with(b"PATCHEOF").unwrap_err().contains("not a BPS"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// Only patches are used, one after the other by their names, and a

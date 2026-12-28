@@ -122,6 +122,14 @@ and the settings, and two folders.
   files into it and start the game. They are used in the order of their names,
   and your ROM file stays as it is. To play without a patch, take it out again.
 
+  Some `.bps` patches keep themselves up to date: their author has put a link to
+  the newest version into the file. The program then looks for a new version at
+  every start, and tells you when to restart the game. Without such a patch it
+  never looks for patches online.
+
+  If you make a patch: the link is the text in the *metadata* of the BPS file, and
+  has to begin with `https://`.
+
 ## Android
 
 It needs Android 8 or newer, a 64-bit ARM processor and a graphics chip with

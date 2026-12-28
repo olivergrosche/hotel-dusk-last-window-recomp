@@ -16,6 +16,7 @@ mod player;
 mod prepare;
 mod screen;
 mod speaker;
+mod update;
 mod wav;
 mod window;
 
@@ -28,6 +29,7 @@ use hd_runtime::{Card, Cpu, Memory, Save, SoundOutput, call, language, library, 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use update::News;
 
 /// Size of the ROM header in RAM. GBATEK, "DS Cartridge Header".
 const HEADER_SIZE : usize = 0x170;
@@ -78,9 +80,8 @@ fn run(mut args : Vec<String>) -> Result<(), String> {
             let sound = both(speaker, sound);
             let settings = settings_file(&path)?;
             let language = controls::Settings::open(&settings).game;
-            let (skip, log) = (Arc::<SkipButton>::default(), Log::default());
-            let shared = (skip.clone(), log.clone());
-            window::run(settings, control, skip, log, move |output, player, painter| start(&path, language, None, Some((output, player, Some(painter))), sound, shared))
+            let shared = (Arc::<SkipButton>::default(), Log::default(), News::default());
+            window::run(settings, control, shared.clone(), move |output, player, painter| start(&path, language, None, Some((output, player, Some(painter))), sound, shared))
         }
         // The run stops when the last frame begins to be shown
         Some(frames) => {
@@ -166,15 +167,18 @@ fn start(
     frames : Option<u32>,
     output : Option<Screen>,
     sound : Option<SoundOutput>,
-    shared : (Arc<SkipButton>, Log),
+    (skip, log, news) : (Arc<SkipButton>, Log, News),
 ) -> Result<(), String> {
     let rom = patched_rom(path)?;
+    if frames.is_none() {
+        update::watch(path.into(), patch_folder(path)?, news);
+    }
     if cfg!(not(has_generated)) {
         library::load(&prepare::library(prepare::code(&rom)?, &player::folder()?, |_, text| eprintln!("{text}"))?)?;
     }
     let save = save_file(path)?;
     let copies = save.with_file_name("backups");
-    boot(rom, Save::open(save)?.with_copies(copies), language, frames, output, sound, shared)
+    boot(rom, Save::open(save)?.with_copies(copies), language, frames, output, sound, (skip, log))
 }
 
 /// Fills memory the way the console does before it starts a game, then runs

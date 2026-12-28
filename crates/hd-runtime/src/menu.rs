@@ -5,6 +5,7 @@ use crate::controls::{self, ACTIONS, Key, Settings};
 use crate::buttons::{Button, HAS_BUTTONS, Spot};
 use crate::pad::Button as Pad;
 use crate::screen::Drawing;
+use crate::update::News;
 use egui::{Align2, Area, Color32, Event, FontId, Frame, Grid, Id, LayerId, Modal, Modifiers, PointerButton, Pos2, Rect, RichText, ScrollArea, Slider, Ui, ViewportId, vec2};
 use egui_winit::State;
 use hd_runtime::dialogue::Log;
@@ -48,6 +49,9 @@ pub struct Menu {
     hint_start : Option<Instant>,
     /// The player has found the menu and needs no hint.
     is_known : bool,
+    /// Something else that the player should know, and since when it is there.
+    news : News,
+    news_start : Option<Instant>,
     page : Page,
     /// Translates the events of the window for egui.
     state : State,
@@ -85,9 +89,10 @@ struct Page {
 
 impl Menu {
     /// `started` is the language in which the game starts now.
-    pub fn new(window : &Window, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
+    pub fn new(window : &Window, started : GameLanguage, skip : Arc<SkipButton>, log : Log, news : News) -> Menu {
         let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, None);
-        Menu { is_open : false, hint_start : None, is_known : false, page : Page { started, skip, log, ..Page::default() }, state }
+        let page = Page { started, skip, log, ..Page::default() };
+        Menu { is_open : false, hint_start : None, is_known : false, news, news_start : None, page, state }
     }
 
     pub fn set_open(&mut self, open : bool) {
@@ -167,15 +172,27 @@ impl Menu {
     }
 
     /// Says how the menu opens, but only at the start of the game and until the
-    /// player opens it.
+    /// player opens it. Also shows the news.
     pub fn hint(&mut self, window : &Window) -> Option<Drawing> {
         let start = *self.hint_start.get_or_insert_with(Instant::now);
-        let opacity = hint_opacity(start.elapsed()).filter(|_| !self.is_known)?;
-        Some(picture(&mut self.state, window, |ui| show_hint(ui, opacity)))
+        let hint = hint_opacity(start.elapsed()).filter(|_| !self.is_known);
+        let news = self.news();
+        (hint.is_some() || news.is_some()).then(|| picture(&mut self.state, window, |ui| {
+            hint.iter().for_each(|opacity| show_hint(ui, *opacity));
+            news.iter().for_each(|(text, opacity)| show_news(ui, text, *opacity));
+        }))
     }
 
-    /// The buttons on the screen, brighter while they are `pushed`.
+    /// The news and how well they can be seen, for as long as the hint.
+    fn news(&mut self) -> Option<(String, f32)> {
+        let text = self.news.get()?.clone();
+        let start = *self.news_start.get_or_insert_with(Instant::now);
+        Some((text, hint_opacity(start.elapsed())?))
+    }
+
+    /// The buttons on the screen, brighter while they are `pushed`, and the news.
     pub fn buttons(&mut self, window : &Window, spots : &[Spot], pushed : &[Button]) -> Drawing {
+        let news = self.news();
         picture(&mut self.state, window, |ui| {
             let scale = ui.ctx().pixels_per_point();
             for spot in spots {
@@ -186,6 +203,7 @@ impl Menu {
                 painter.rect_filled(Rect::from_center_size(middle, size), size.y * 0.2, Color32::from_white_alpha(light));
                 painter.text(middle, Align2::CENTER_CENTER, spot.button.label(), FontId::proportional(size.x * 0.27), Color32::from_white_alpha(200));
             }
+            news.iter().for_each(|(text, opacity)| show_news(ui, text, *opacity));
         })
     }
 
@@ -221,6 +239,15 @@ fn show_hint(ui : &Ui, opacity : f32) {
                 ui.label(RichText::new("Gamepad: Start + Select").size(15.0));
             });
         });
+    });
+}
+
+/// At the top, so that it is not in the way of the hint.
+fn show_news(ui : &Ui, text : &str, opacity : f32) {
+    let place = Area::new(Id::unique("news")).anchor(Align2::CENTER_TOP, vec2(0.0, f32::from(MARGIN))).interactable(false);
+    place.show(ui.ctx(), |ui| {
+        ui.set_opacity(opacity);
+        Frame::popup(ui.style()).show(ui, |ui| ui.label(RichText::new(text).size(18.0).strong()));
     });
 }
 

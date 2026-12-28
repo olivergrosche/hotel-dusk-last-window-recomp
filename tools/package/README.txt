@@ -51,6 +51,8 @@ all of them. A translation patch usually needs English.
 PATCHES
 Put translations and other patches (.bps or .ips) into data\patches and start
 the game. They are used in the order of their names. Your ROM stays as it is.
+Some patches bring a link to their newest version: the game then looks for it
+by itself and tells you when there is one.
 
 FILES
 Saved games and settings are in the folder data. Keep it when you update. If

@@ -11,6 +11,7 @@ use crate::menu::Menu;
 use crate::pad::{self, Button as Pad};
 use crate::screen::{Place, Screen};
 use crate::speaker::Control;
+use crate::update::News;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
@@ -190,12 +191,11 @@ impl Drop for End {
 /// Opens the window and runs `game` with the output for its pictures, what the
 /// player does and the painter for its 3D scenes. Ends the program when the window is closed. The
 /// settings of the player are in the file `path`; the speakers follow `control`,
-/// and the menu presses `skip` and shows the `log`.
+/// and the menu presses `skip` and shows the `log` and the `news`.
 pub fn run(
     path : PathBuf,
     control : Arc<Control>,
-    skip : Arc<SkipButton>,
-    log : Log,
+    (skip, log, news) : (Arc<SkipButton>, Log, News),
     game : impl FnOnce(Output, Player, Painter) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
     let mut events = EventLoop::with_user_event();
@@ -231,6 +231,7 @@ pub fn run(
         control,
         skip,
         log,
+        news,
         start : Some(Box::new(start)),
         game : None,
         open : None,
@@ -265,6 +266,7 @@ struct Book {
     control : Arc<Control>,
     skip : Arc<SkipButton>,
     log : Log,
+    news : News,
     /// Starts the game, as soon as the window is open.
     start : Option<Box<dyn FnOnce(Painter) -> Game>>,
     game : Option<Game>,
@@ -307,7 +309,7 @@ impl ApplicationHandler<Event> for Book {
         match open(events, self.settings.gap) {
             Ok((window, screen, painter)) => {
                 apply(&self.settings, &window, &screen, &self.control);
-                let menu = Menu::new(&window, self.settings.game, self.skip.clone(), self.log.clone());
+                let menu = Menu::new(&window, self.settings.game, self.skip.clone(), self.log.clone(), self.news.clone());
                 self.open = Some((window, screen, menu));
                 self.game = self.start.take().map(|start| start(painter));
                 self.open.iter().for_each(|(window, ..)| window.request_redraw());

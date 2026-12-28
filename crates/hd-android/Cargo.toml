@@ -34,6 +34,9 @@ egui-wgpu = { version = "0.38", default-features = false }
 cpal = "0.18"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 crc32fast = "1"
+# Gets new versions of patches. The encryption of Android is only for Java
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [profile.release]
 panic = "unwind"

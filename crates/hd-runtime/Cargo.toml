@@ -40,6 +40,8 @@ rfd = "0.18"
 gilrs = "0.11"
 # The language of the player
 sys-locale = "0.3"
+# Gets new versions of patches, with the encryption of Windows
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }

@@ -52,6 +52,8 @@ English olmalı.
 YAMALAR
 Çevirileri ve başka yamaları (.bps ya da .ips) data\patches klasörüne koy ve
 oyunu başlat. Adlarının sırasıyla uygulanırlar. ROM dosyan değişmez.
+Bazı yamaların içinde yeni sürümlerinin linki vardır: oyun o zaman yeni sürümü
+kendisi arar ve bulunca haber verir.
 
 DOSYALAR
 Kayıtlar ve ayarlar data klasöründe durur. Paketi güncellerken bu klasörü
