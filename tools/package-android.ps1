@@ -82,6 +82,7 @@ Test-Result 'TinyCC'
 Copy-Item $source "$licences\TinyCC $commit.tar.gz"
 Copy-Item "$app\tcc\config.h" "$licences\TinyCC config.h"
 Copy-Item "$work\tcc\COPYING" "$licences\TinyCC (LGPL 2.1).txt"
+Copy-Item "$root\LICENSE" "$licences\Hotel Dusk Recomp (MIT).txt"
 Copy-Item "$root\crates\hd-runtime\src\anime4k\LICENSE" "$licences\Anime4K (MIT).txt"
 Write-Licences "$licences\Rust libraries.txt"
 

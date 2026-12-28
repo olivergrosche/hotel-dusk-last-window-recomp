@@ -204,3 +204,8 @@ and skip themselves without it.
 [N64Recomp](https://github.com/N64Recomp/N64Recomp) and
 [ds-decomp](https://github.com/AetiasHax/ds-decomp) to look things up. No code
 was copied from them.
+
+## License
+
+The code is under the [MIT license](LICENSE). The game, its music and its
+pictures, also those in the screenshots, belong to their owners.

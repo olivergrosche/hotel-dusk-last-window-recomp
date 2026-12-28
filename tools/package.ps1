@@ -42,6 +42,7 @@ Copy-Item $source "$dir\licenses"
 & "$env:SystemRoot\System32\tar.exe" -xf $source -C "$dir\licenses" --strip-components 1 tcc-0.9.27/COPYING
 if ($LASTEXITCODE) { throw 'the licence of TinyCC could not be unpacked' }
 Rename-Item "$dir\licenses\COPYING" 'TinyCC (LGPL 2.1).txt'
+Copy-Item "$root\LICENSE" "$dir\licenses\Hotel Dusk Recomp (MIT).txt"
 Copy-Item "$root\crates\hd-runtime\src\anime4k\LICENSE" "$dir\licenses\Anime4K (MIT).txt"
 Write-Licences "$dir\licenses\Rust libraries.txt"
 
