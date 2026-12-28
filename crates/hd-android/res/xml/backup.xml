@@ -3,4 +3,5 @@
      the ROM. For Android 11 and older. -->
 <full-backup-content>
     <include domain="file" path="game.sav" />
+    <include domain="file" path="last-window.sav" />
 </full-backup-content>

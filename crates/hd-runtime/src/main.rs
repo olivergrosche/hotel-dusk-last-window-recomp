@@ -44,7 +44,7 @@ fn main() -> ExitCode {
     #[cfg(not(target_os = "android"))]
     language::detect();
     if PACKAGE && let Ok(file) = settings_file(Path::new("")) {
-        language::set(controls::Settings::open(&file).english);
+        language::set(controls::Settings::open(&file).menu);
     }
     let args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     match run(args) {
@@ -78,12 +78,12 @@ fn run(mut args : Vec<String>) -> Result<(), String> {
         None => return Err(USAGE.into()),
     };
     let title = prepare::title(&path)?;
-    let sound = sound.map(|file| wav::save_sound(&file).map_err(|e| say!("{file} yazılamadı: {e}", "{file} could not be written: {e}"))).transpose()?;
+    let sound = sound.map(|file| wav::save_sound(&file).map_err(|e| say!("{file} yazılamadı: {e}", "{file} could not be written: {e}" | "{file} ließ sich nicht schreiben: {e}"))).transpose()?;
     match frames {
         None => {
             // A PC without speakers can still show the game
             let control = Arc::<speaker::Control>::default();
-            let speaker = speaker::open(control.clone()).inspect_err(|e| eprintln!("{}", say!("ses açılamadı, oyun sessiz: {e}", "no sound: {e}"))).ok();
+            let speaker = speaker::open(control.clone()).inspect_err(|e| eprintln!("{}", say!("ses açılamadı, oyun sessiz: {e}", "no sound: {e}" | "kein Ton: {e}"))).ok();
             let (speaker, _stream) = speaker.unzip();
             let sound = both(speaker, sound);
             let settings = settings_file(&path)?;

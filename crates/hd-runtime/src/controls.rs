@@ -3,7 +3,8 @@
 
 use crate::pad::Button as Pad;
 use hd_runtime::settings::{GAME_LANGUAGES, GameLanguage};
-use hd_runtime::{language, say};
+use hd_runtime::language::{self, LANGUAGES, Language};
+use hd_runtime::say;
 use std::path::Path;
 use winit::keyboard::KeyCode;
 
@@ -140,7 +141,11 @@ pub const PADS : [(Pad, &str); 16] = [
 
 /// The names above in the language of the player.
 fn translated(name : &'static str) -> &'static str {
-    if language::is_english() { in_english(name) } else { name }
+    match language::get() {
+        Language::English => in_english(name),
+        Language::German => in_german(name),
+        Language::Turkish => name,
+    }
 }
 
 fn in_english(name : &'static str) -> &'static str {
@@ -174,6 +179,40 @@ fn in_english(name : &'static str) -> &'static str {
         "Sol yön" => "D-pad left",
         "Sağ yön" => "D-pad right",
         _ => name,
+    }
+}
+
+fn in_german(name : &'static str) -> &'static str {
+    match in_english(name) {
+        "Up" => "Hoch",
+        "Down" => "Runter",
+        "Left" => "Links",
+        "Right" => "Rechts",
+        "Close the lid" => "Zuklappen",
+        "Mic sound" => "Pusten",
+        "Pen" => "Stift",
+        "Second finger" => "Zweiter Finger",
+        "Fast forward" => "Vorspulen",
+        "Past dialogue" => "Dialogverlauf",
+        "Space" => "Leertaste",
+        "Backspace" => "Rücktaste",
+        "Left Shift" => "Shift links",
+        "Right Shift" => "Shift rechts",
+        "Left Ctrl" => "Strg links",
+        "Right Ctrl" => "Strg rechts",
+        "Up arrow" => "Pfeil hoch",
+        "Down arrow" => "Pfeil runter",
+        "Left arrow" => "Pfeil links",
+        "Right arrow" => "Pfeil rechts",
+        "A / Cross" => "A / Kreuz",
+        "B / Circle" => "B / Kreis",
+        "X / Square" => "X / Quadrat",
+        "Y / Triangle" => "Y / Dreieck",
+        "D-pad up" => "Steuerkreuz hoch",
+        "D-pad down" => "Steuerkreuz runter",
+        "D-pad left" => "Steuerkreuz links",
+        "D-pad right" => "Steuerkreuz rechts",
+        same => same,
     }
 }
 
@@ -232,7 +271,7 @@ pub struct Settings {
     /// In percent.
     pub volume : u8,
     /// The language of the menu.
-    pub english : bool,
+    pub menu : Language,
     /// The language of the game itself, which reads it only when it starts.
     pub game : GameLanguage,
 }
@@ -248,7 +287,7 @@ impl Default for Settings {
             full : false,
             gap : HINGE,
             volume : 100,
-            english : language::is_english(),
+            menu : language::get(),
             game : GameLanguage::default(),
         }
     }
@@ -265,7 +304,7 @@ fn give<T : Copy>(all : &mut [T; ACTIONS], action : usize, new : T, same : impl 
 impl Settings {
     /// Back to the start, but the window keeps its size, and the languages stay.
     pub fn reset(&mut self) {
-        *self = Settings { full : self.full, english : self.english, game : self.game, ..Settings::default() };
+        *self = Settings { full : self.full, menu : self.menu, game : self.game, ..Settings::default() };
     }
 
     pub fn key(&self, action : usize) -> Key {
@@ -305,7 +344,7 @@ impl Settings {
     }
 
     pub fn save(&self, path : &Path) -> Result<(), String> {
-        std::fs::write(path, self.write()).map_err(|e| say!("{} yazılamadı: {e}", "{} could not be written: {e}", path.display()))
+        std::fs::write(path, self.write()).map_err(|e| say!("{} yazılamadı: {e}", "{} could not be written: {e}" | "{} ließ sich nicht schreiben: {e}", path.display()))
     }
 
     /// Lines like `A = KeyX X`: action, place of the key, letter on the key.
@@ -328,7 +367,7 @@ impl Settings {
                 GAP => settings.gap = word.parse().map_or(settings.gap, |gap : u8| gap.min(HINGE)),
                 VOLUME => settings.volume = word.parse().map_or(settings.volume, |volume : u8| volume.min(100)),
                 // With everything else it stays as it is
-                LANGUAGE if ["en", "tr"].contains(&word) => settings.english = word == "en",
+                LANGUAGE => settings.menu = LANGUAGES.iter().find(|(_, short, _)| *short == word).map_or(settings.menu, |(menu, ..)| *menu),
                 GAME_LANGUAGE => settings.game = GAME_LANGUAGES.iter().find(|(_, short, _)| *short == word).map_or(settings.game, |(game, ..)| *game),
                 _ => {}
             }
@@ -361,7 +400,7 @@ impl Settings {
         });
         let pads = LIST.iter().zip(&self.pads).map(|((name, ..), pad)| format!("{PAD}{name} = {}\n", pad.map_or(NO_PAD.into(), |pad| format!("{pad:?}"))));
         let [soft, sharp, text, full] = [self.soft, self.sharp, self.text, self.full].map(|on| if on { "yes" } else { "no" });
-        let language = if self.english { "en" } else { "tr" };
+        let language = LANGUAGES.iter().find(|(menu, ..)| *menu == self.menu).map_or("en", |(_, short, _)| short);
         let game = GAME_LANGUAGES.iter().find(|(game, ..)| *game == self.game).map_or("en", |(_, short, _)| short);
         let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.volume);
         [LAYOUT.to_string()].into_iter().chain(keys).chain(pads).chain([rest]).collect()
@@ -433,7 +472,7 @@ mod tests {
     /// What is written is read back, also after keys have changed places.
     #[test]
     fn file() {
-        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, english : false, game : GameLanguage::Spanish, ..Settings::default() };
+        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, volume : 35, menu : Language::Turkish, game : GameLanguage::Spanish, ..Settings::default() };
         settings.set_pad(0, Pad::RightThumb);
         settings.set_pad(3, Pad::East);
         settings.set_key(3, Key::new(KeyCode::Quote, Some('i')).unwrap());
@@ -450,7 +489,7 @@ mod tests {
         assert_eq!((odd.volume, odd.pads[..2].to_vec()), (100, vec![Some(Pad::East), Some(Pad::South)]));
         assert_eq!(Settings::read("VOLUME = -1\n").volume, 100);
         assert_eq!(["", "PAGE_GAP = 5", "PAGE_GAP = 65", "PAGE_GAP = x", "GAP = 4"].map(|text| Settings::read(text).gap), [HINGE, 5, HINGE, HINGE, HINGE]);
-        assert_eq!(["en", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).english), [true, false, true]);
+        assert_eq!(["en", "de", "tr", "auto"].map(|word| Settings::read(&format!("LANGUAGE = {word}")).menu), [Language::English, Language::German, Language::Turkish, Language::English]);
         assert_eq!(["fr", "tr", ""].map(|word| Settings::read(&format!("GAME_LANGUAGE = {word}")).game), [GameLanguage::French, GameLanguage::English, GameLanguage::English]);
     }
 
@@ -487,7 +526,7 @@ mod tests {
         assert_eq!(label(KeyCode::Space, Some(' ')).as_deref(), Some("Space"));
         assert_eq!(label(KeyCode::Numpad4, Some('4')).as_deref(), Some("Num 4"));
         let names = LIST.iter().map(|action| action.1).chain(KEYS.iter().map(|key| key.1)).chain(PADS.map(|pad| pad.1));
-        names.for_each(|name| assert!(in_english(name).is_ascii(), "{name}"));
+        names.for_each(|name| assert!(in_english(name).is_ascii() && (name.is_ascii() || in_german(name) != name), "{name}"));
         assert_eq!([label(KeyCode::F1, None), label(KeyCode::Escape, None)], [None, None]);
     }
 }

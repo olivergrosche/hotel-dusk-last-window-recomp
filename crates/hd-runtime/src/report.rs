@@ -31,11 +31,11 @@ pub fn install(show : fn(&str)) {
         let message = info.payload_as_str().unwrap_or("bilinmeyen hata");
         let mut text = say!(
             "DURDU: {message}\nson girilen fonksiyonlar, en yenisi önce:\n",
-            "STOPPED: {message}\nthe functions that ran last, newest first:\n"
+            "STOPPED: {message}\nthe functions that ran last, newest first:\n" | "STEHEN GEBLIEBEN: {message}\nzuletzt gelaufene Funktionen, neueste zuerst:\n"
         );
         let functions : Vec<u32> = recent().collect();
         for group in functions.chunk_by(|a, b| a == b) {
-            let times = if group.len() > 1 { say!("  ({} kez)", "  ({} times)", group.len()) } else { String::new() };
+            let times = if group.len() > 1 { say!("  ({} kez)", "  ({} times)" | "  ({} mal)", group.len()) } else { String::new() };
             text += &format!("  {:#010x}{times}\n", group[0]);
         }
         eprint!("\n{text}");

@@ -222,7 +222,7 @@ pub fn run(
     };
 
     let mut settings = Settings::open(&path);
-    language::set(settings.english);
+    language::set(settings.menu);
     // RecompLauncher says so when the player sits in front of a television
     settings.full |= std::env::var("RECOMPLAUNCHER_MODE").is_ok_and(|mode| mode == "bigpicture");
     let mut book = Book {
@@ -251,7 +251,7 @@ pub fn run(
     events.run_app(&mut book).map_err(|e| e.to_string())?;
     book.result?;
     if let Some(game) = book.game.filter(|_| book.ended) {
-        return game.join().unwrap_or_else(|_| Err(say!("oyun durdu", "the game stopped")));
+        return game.join().unwrap_or_else(|_| Err(say!("oyun durdu", "the game stopped" | "das Spiel ist stehen geblieben")));
     }
     std::process::exit(0) // the game never ends by itself
 }
@@ -316,7 +316,7 @@ impl ApplicationHandler<Event> for Book {
                 self.open.iter().for_each(|(window, ..)| window.request_redraw());
             }
             Err(error) => {
-                self.result = Err(say!("pencere açılamadı: {error}", "the window could not be opened: {error}"));
+                self.result = Err(say!("pencere açılamadı: {error}", "the window could not be opened: {error}" | "das Fenster ließ sich nicht öffnen: {error}"));
                 events.exit();
             }
         }
@@ -384,7 +384,7 @@ impl ApplicationHandler<Event> for Book {
                 }
                 let drawing = match menu.is_open {
                     true => Some(menu.draw(window, &mut self.settings)),
-                    false if self.is_dark => Some(menu.note(window, &say!("Oyun hazırlanıyor...", "Getting the game ready..."))),
+                    false if self.is_dark => Some(menu.note(window, &say!("Oyun hazırlanıyor...", "Getting the game ready..." | "Das Spiel wird vorbereitet …"))),
                     false if HAS_BUTTONS => {
                         let size = window.inner_size();
                         let pushed : Vec<_> = self.pushed.iter().map(|(_, button)| *button).collect();
@@ -523,7 +523,7 @@ impl Book {
     fn settle(&mut self, was_open : bool, old : Settings) {
         let Some((window, screen, menu)) = &mut self.open else { return };
         if self.settings != old {
-            language::set(self.settings.english);
+            language::set(self.settings.menu);
             apply(&self.settings, window, screen, &self.control);
             menu.set_error(self.settings.save(&self.path).err());
         }

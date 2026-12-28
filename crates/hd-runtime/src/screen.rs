@@ -142,7 +142,7 @@ impl Screen {
         let least = if networks.is_empty() { Spared::Networks } else { Spared::Nothing };
 
         let (width, height) = (window_size.width.max(1), window_size.height.max(1));
-        let mut config = surface.get_default_config(&adapter, width, height).ok_or(hd_runtime::say!("ekran kartı pencereye çizemiyor", "the graphics card cannot draw in the window"))?;
+        let mut config = surface.get_default_config(&adapter, width, height).ok_or(hd_runtime::say!("ekran kartı pencereye çizemiyor", "the graphics card cannot draw in the window" | "die Grafikkarte kann nicht in das Fenster zeichnen"))?;
         // The colors of the game go to the window as they are
         let formats = surface.get_capabilities(&adapter).formats;
         config.format = formats.into_iter().find(|format| !format.is_srgb()).unwrap_or(config.format);
@@ -358,7 +358,7 @@ impl Screen {
                 surface.configure(&self.device, &self.config);
                 return Ok(());
             }
-            Lost | Validation => return Err(hd_runtime::say!("ekran kartıyla bağlantı koptu", "the graphics card is gone")),
+            Lost | Validation => return Err(hd_runtime::say!("ekran kartıyla bağlantı koptu", "the graphics card is gone" | "die Grafikkarte ist weg")),
         };
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());

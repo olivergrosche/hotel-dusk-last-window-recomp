@@ -17,8 +17,8 @@ pub fn apply_all(mut rom : Vec<u8>, folder : &Path) -> Result<Vec<u8>, String> {
     for path in patches(folder) {
         let patch = read(&path)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        rom = apply(rom, &patch).map_err(|reason| say!("{name} yaması uygulanamadı: {reason}", "the patch {name} could not be applied: {reason}"))?;
-        eprintln!("{}", say!("yama uygulandı: {name}", "patch applied: {name}"));
+        rom = apply(rom, &patch).map_err(|reason| say!("{name} yaması uygulanamadı: {reason}", "the patch {name} could not be applied: {reason}" | "der Patch {name} ließ sich nicht anwenden: {reason}"))?;
+        eprintln!("{}", say!("yama uygulandı: {name}", "patch applied: {name}" | "Patch angewendet: {name}"));
     }
     Ok(rom)
 }
@@ -33,19 +33,19 @@ fn patches(folder : &Path) -> Vec<PathBuf> {
 
 /// The first bytes say which kind it is.
 fn apply(rom : Vec<u8>, patch : &[u8]) -> Result<Vec<u8>, String> {
-    let damaged = || say!("dosya bozuk", "the file is damaged");
+    let damaged = || say!("dosya bozuk", "the file is damaged" | "die Datei ist beschädigt");
     if patch.starts_with(b"BPS1") {
         bps(&rom, patch)
     } else if let Some(records) = patch.strip_prefix(b"PATCH") {
         ips(rom, records).ok_or_else(damaged)
     } else {
-        Err(say!("BPS ya da IPS dosyası değil", "it is not a BPS or IPS file"))
+        Err(say!("BPS ya da IPS dosyası değil", "it is not a BPS or IPS file" | "das ist keine BPS- oder IPS-Datei"))
     }
 }
 
 /// A BPS file knows which ROM it is for.
 fn bps(rom : &[u8], patch : &[u8]) -> Result<Vec<u8>, String> {
-    let damaged = || say!("dosya bozuk", "the file is damaged");
+    let damaged = || say!("dosya bozuk", "the file is damaged" | "die Datei ist beschädigt");
     const SUMS : usize = 12;
     let (content, sums) = patch.split_at_checked(patch.len().wrapping_sub(SUMS)).ok_or_else(damaged)?;
     let sum = |n : usize| u32::from_le_bytes(sums[n * 4..][..4].try_into().unwrap());
@@ -55,7 +55,7 @@ fn bps(rom : &[u8], patch : &[u8]) -> Result<Vec<u8>, String> {
     if crc32fast::hash(rom) != sum(0) {
         return Err(say!(
             "başka bir ROM için yapılmış (ya da ROM'da bu değişiklik zaten var)",
-            "it was made for another ROM (or the ROM already has these changes)"
+            "it was made for another ROM (or the ROM already has these changes)" | "er ist für eine andere ROM gemacht (oder schon in der ROM enthalten)"
         ));
     }
     let result = steps(rom, &content[4..]).ok_or_else(damaged)?;

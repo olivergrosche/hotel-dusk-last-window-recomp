@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 /// The folder of the app for all its files.
 pub fn folder() -> Result<PathBuf, String> {
-    std::env::var_os("HD_FILES").map(PathBuf::from).ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known"))
+    std::env::var_os("HD_FILES").map(PathBuf::from).ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known" | "der Ordner der App ist nicht bekannt"))
 }
 
 /// The copy of the ROM that the app has made. Its first page asks which game to play.

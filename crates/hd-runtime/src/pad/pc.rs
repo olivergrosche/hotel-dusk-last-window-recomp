@@ -9,7 +9,7 @@ pub struct Pads(Gilrs);
 
 impl Pads {
     pub fn open() -> Result<Pads, String> {
-        Gilrs::new().map(Pads).map_err(|error| say!("gamepad kullanılamıyor: {error}", "no gamepads: {error}"))
+        Gilrs::new().map(Pads).map_err(|error| say!("gamepad kullanılamıyor: {error}", "no gamepads: {error}" | "keine Gamepads: {error}"))
     }
 
     /// Waits until the player does something, or for some time. Returns whether

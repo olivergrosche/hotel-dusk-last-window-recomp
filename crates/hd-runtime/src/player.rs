@@ -14,9 +14,9 @@ use std::process::Command;
 pub fn folder() -> Result<PathBuf, String> {
     let folder = match std::env::var_os("RECOMPLAUNCHER_DATA") {
         Some(folder) => PathBuf::from(folder),
-        None => std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}"))?.with_file_name("data"),
+        None => std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}" | "das Programm weiß nicht, wo es liegt: {e}"))?.with_file_name("data"),
     };
-    fs::create_dir_all(&folder).map_err(|e| say!("{} oluşturulamadı: {e}", "{} could not be made: {e}", folder.display()))?;
+    fs::create_dir_all(&folder).map_err(|e| say!("{} oluşturulamadı: {e}", "{} could not be made: {e}" | "{} ließ sich nicht anlegen: {e}", folder.display()))?;
     Ok(folder)
 }
 
@@ -32,8 +32,8 @@ pub fn choose_rom(wanted : Option<Title>) -> Result<Option<PathBuf>, String> {
         Some(path) => path,
         None => {
             let title = match wanted {
-                Some(title) => say!("{} ROM'unu seç (Avrupa sürümü)", "Choose your {} ROM (European version)", title.full_name()),
-                None => say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)"),
+                Some(title) => say!("{} ROM'unu seç (Avrupa sürümü)", "Choose your {} ROM (European version)" | "Wähle deine ROM von {} (europäische Fassung)", title.full_name()),
+                None => say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)" | "Wähle deine ROM von Hotel Dusk oder Last Window (europäische Fassung)"),
             };
             let Some(path) = FileDialog::new().set_title(title).add_filter("Nintendo DS ROM", &prepare::ROMS).pick_file() else {
                 return Ok(None);
@@ -66,7 +66,7 @@ pub fn show(message : &str) {
     if std::env::var_os("RECOMPLAUNCHER_DATA").is_some() {
         return;
     }
-    let hint = say!("Bu mesaj data klasöründeki error.log dosyasında da var.", "You also find this message in the file error.log in the folder data.");
+    let hint = say!("Bu mesaj data klasöründeki error.log dosyasında da var.", "You also find this message in the file error.log in the folder data." | "Diese Meldung steht auch in der Datei error.log im Ordner data.");
     let hint = if kept { format!("\n\n{hint}") } else { String::new() };
     MessageDialog::new().set_level(MessageLevel::Error).set_title("Hotel Dusk / Last Window").set_description(format!("{message}{hint}")).show();
 }

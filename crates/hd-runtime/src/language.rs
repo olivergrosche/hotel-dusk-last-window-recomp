@@ -1,57 +1,81 @@
-//! The language of what the program itself says, Turkish or English. A PC says
-//! which one, the app for Android starts in English; the menu changes both. The
+//! The language of what the program itself says: English, German or Turkish. A PC
+//! says which one, the app for Android starts in English; the menu changes both. The
 //! texts of the game come from the ROM, and what only helps to find errors in
 //! the program stays Turkish.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-static ENGLISH : AtomicBool = AtomicBool::new(true);
-
-pub fn set(english : bool) {
-    ENGLISH.store(english, Relaxed);
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Language {
+    #[default]
+    English,
+    German,
+    Turkish,
 }
 
-pub fn is_english() -> bool {
-    ENGLISH.load(Relaxed)
+/// Each one with its short name, which is also that of the PC, and its own name.
+pub const LANGUAGES : [(Language, &str, &str); 3] =
+    [(Language::English, "en", "English"), (Language::German, "de", "Deutsch"), (Language::Turkish, "tr", "Türkçe")];
+
+/// The place in `LANGUAGES`.
+static LANGUAGE : AtomicU8 = AtomicU8::new(0);
+
+pub fn set(language : Language) {
+    LANGUAGE.store(language as u8, Relaxed);
 }
 
-/// Takes the language of the PC. English for everybody who does not read
-/// Turkish.
+pub fn get() -> Language {
+    LANGUAGES[LANGUAGE.load(Relaxed) as usize].0
+}
+
+/// Takes the language of the PC. English for everybody who does not read one of the
+/// others.
 #[cfg(not(target_os = "android"))]
 pub fn detect() {
-    set(!sys_locale::get_locale().is_some_and(|name| is_turkish(&name)));
+    set(sys_locale::get_locale().map(|name| of(&name)).unwrap_or_default());
 }
 
 /// Names of languages are like `tr` or `tr-TR`.
 #[cfg(not(target_os = "android"))]
-fn is_turkish(name : &str) -> bool {
-    name.split(['-', '_']).next().is_some_and(|language| language.eq_ignore_ascii_case("tr"))
+fn of(name : &str) -> Language {
+    let short = name.split(['-', '_']).next().unwrap_or_default();
+    LANGUAGES.iter().find(|language| language.1.eq_ignore_ascii_case(short)).map(|language| language.0).unwrap_or_default()
 }
 
-/// The text in the language of the player: `say!("{n} dosya", "{n} files")`.
-/// Both are at the same place, so that nobody changes only one of them.
+/// The text in the language of the player: `say!("{n} dosya", "{n} files" | "{n} Dateien")`.
+/// All are at the same place, so that nobody changes only one of them. Without a
+/// German one it is said in English.
 #[macro_export]
 macro_rules! say {
-    ($turkish:literal, $english:literal $(, $argument:expr)* $(,)?) => {
-        if $crate::language::is_english() {
-            format!($english $(, $argument)*)
-        } else {
-            format!($turkish $(, $argument)*)
+    ($turkish:literal, $english:literal | $german:literal $(, $argument:expr)* $(,)?) => {
+        match $crate::language::get() {
+            $crate::language::Language::English => format!($english $(, $argument)*),
+            $crate::language::Language::German => format!($german $(, $argument)*),
+            $crate::language::Language::Turkish => format!($turkish $(, $argument)*),
         }
+    };
+    ($turkish:literal, $english:literal $(, $argument:expr)* $(,)?) => {
+        $crate::say!($turkish, $english | $english $(, $argument)*)
     };
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn names_of_languages() {
-        assert!(["tr", "tr-TR", "TR_cy.UTF-8"].into_iter().all(super::is_turkish));
-        assert!(!["en-US", "trv", "", "de-TR"].into_iter().any(super::is_turkish));
+        assert!(["tr", "tr-TR", "TR_cy.UTF-8"].into_iter().all(|name| of(name) == Language::Turkish));
+        assert!(["de", "de-AT"].into_iter().all(|name| of(name) == Language::German));
+        assert!(["en-US", "trv", "", "fr-TR"].into_iter().all(|name| of(name) == Language::English));
+        // `get` relies on the order
+        assert!(LANGUAGES.iter().enumerate().all(|(n, language)| language.0 as usize == n));
     }
 
     #[test]
     fn english_at_first() {
         let n = 3;
+        assert_eq!(say!("{n} dosya {}", "{n} files {}" | "{n} Dateien {}", 'x'), "3 files x");
         assert_eq!(say!("{n} dosya {}", "{n} files {}", 'x'), "3 files x");
     }
 }

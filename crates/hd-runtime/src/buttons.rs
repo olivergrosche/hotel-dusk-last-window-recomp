@@ -42,12 +42,12 @@ impl Button {
 
     pub fn label(self) -> String {
         match self {
-            Button::Menu => say!("Menü", "Menu"),
-            Button::Log => say!("Geçmiş", "Log"),
-                    Button::Again => say!("Tekrar", "Again"),
-            Button::Fast => say!("Hızlı", "Fast"),
-            Button::Blow => say!("Üfle", "Blow"),
-            Button::Lid => say!("Kapak", "Lid"),
+            Button::Menu => say!("Menü", "Menu" | "Menü"),
+            Button::Log => say!("Geçmiş", "Log" | "Verlauf"),
+                    Button::Again => say!("Tekrar", "Again" | "Nochmal"),
+            Button::Fast => say!("Hızlı", "Fast" | "Schnell"),
+            Button::Blow => say!("Üfle", "Blow" | "Pusten"),
+            Button::Lid => say!("Kapak", "Lid" | "Klappe"),
         }
     }
 }

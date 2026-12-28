@@ -932,6 +932,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "gilrs",
+ "hd-arm",
  "hd-recomp",
  "hd-rom",
  "libloading",

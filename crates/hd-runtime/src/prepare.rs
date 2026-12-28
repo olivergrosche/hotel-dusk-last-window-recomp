@@ -43,7 +43,7 @@ pub fn code(rom : &[u8]) -> Result<Code, String> {
     let title = known(rom)?;
     let (modules, entry) = hd_recomp::code(rom).map_err(|e| {
         eprintln!("{e}");
-        say!("ROM dosyası bozuk", "the ROM file is damaged")
+        say!("ROM dosyası bozuk", "the ROM file is damaged" | "die ROM-Datei ist beschädigt")
     })?;
     Ok(Code { title, modules, entry })
 }
@@ -58,10 +58,10 @@ fn known(rom : &[u8]) -> Result<Title, String> {
     match TITLES.into_iter().find(|title| title.code()[..3] == code[..3]) {
         Some(title) => Err(say!(
             "bu ROM {} oyununun başka bir bölge sürümü, Avrupa sürümü ({}) gerekiyor",
-            "this ROM is {} for another region, the European version ({}) is needed",
+            "this ROM is {} for another region, the European version ({}) is needed" | "diese ROM ist {} für eine andere Region, nötig ist die europäische Fassung ({})",
             title.full_name(), String::from_utf8_lossy(&title.code())
         )),
-        None => Err(say!("bu dosya Hotel Dusk ya da Last Window ROM'u değil", "this file is not a ROM of Hotel Dusk or Last Window")),
+        None => Err(say!("bu dosya Hotel Dusk ya da Last Window ROM'u değil", "this file is not a ROM of Hotel Dusk or Last Window" | "diese Datei ist keine ROM von Hotel Dusk oder Last Window")),
     }
 }
 
@@ -89,7 +89,7 @@ pub fn library(Code { title, modules, entry } : Code, dir : &Path, progress : im
     }
 
     let work = dir.join("work");
-    progress(0.1, &say!("Oyunun kodu çevriliyor", "Translating the game"));
+    progress(0.1, &say!("Oyunun kodu çevriliyor", "Translating the game" | "Das Spiel wird übersetzt"));
     clear(&work)?;
     let done = hd_recomp::translate::translate(hd_recomp::translate::game(title), &modules, entry, &work)?;
     // These run from the memory, one instruction at a time
@@ -97,23 +97,23 @@ pub fn library(Code { title, modules, entry } : Code, dir : &Path, progress : im
     for (name, content) in SOURCES {
         hd_recomp::extract::write(&work.join(name), content.as_bytes())?;
     }
-    progress(0.6, &say!("Çevrilen kod derleniyor", "Compiling the translated code"));
+    progress(0.6, &say!("Çevrilen kod derleniyor", "Compiling the translated code" | "Der übersetzte Code wird kompiliert"));
     let made = compile(&work, &program, name)?;
 
     // Only a complete library gets its name, and the note comes last. The old
     // library cannot be replaced while another window plays with it
-    let error = |e| say!("{} yazılamadı: {e}", "{} could not be written: {e}", library.display());
+    let error = |e| say!("{} yazılamadı: {e}", "{} could not be written: {e}" | "{} ließ sich nicht schreiben: {e}", library.display());
     let _ = fs::remove_file(&note);
     fs::rename(&made, &library).and_then(|_| fs::write(&note, key)).map_err(error)?;
     let _ = fs::remove_dir_all(&work);
-    progress(1.0, &say!("Hazır", "Ready"));
+    progress(1.0, &say!("Hazır", "Ready" | "Fertig"));
     Ok(library)
 }
 
 /// The file of the program itself.
 #[cfg(not(target_os = "android"))]
 fn program() -> Result<PathBuf, String> {
-    std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}"))
+    std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}" | "das Programm weiß nicht, wo es liegt: {e}"))
 }
 
 /// The folder where Android puts the libraries of the app. Only there an app may
@@ -121,7 +121,7 @@ fn program() -> Result<PathBuf, String> {
 /// targeting API 29+", "Removed execute permission for app home directory".
 #[cfg(target_os = "android")]
 fn program() -> Result<PathBuf, String> {
-    let folder = std::env::var_os("HD_LIBRARIES").ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known"))?;
+    let folder = std::env::var_os("HD_LIBRARIES").ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known" | "der Ordner der App ist nicht bekannt"))?;
     Ok(Path::new(&folder).join("libhoteldusk.so"))
 }
 
@@ -151,7 +151,7 @@ typedef unsigned char uint8_t; typedef unsigned short uint16_t; typedef unsigned
 
 /// Runs the compiler in the folder `work`, which has all files.
 fn compile(work : &Path, program : &Path, name : &str) -> Result<PathBuf, String> {
-    let list = fs::read_to_string(work.join("files.txt")).map_err(|e| say!("files.txt okunamadı: {e}", "files.txt could not be read: {e}"))?;
+    let list = fs::read_to_string(work.join("files.txt")).map_err(|e| say!("files.txt okunamadı: {e}", "files.txt could not be read: {e}" | "files.txt ließ sich nicht lesen: {e}"))?;
     let mut command = compiler(work, program)?;
     command.args(["-I.", "-shared", "-DHD_LIBRARY", "-o", name, "hd_library.c"]);
     command.args(list.lines()).current_dir(work).stdin(Stdio::null());
@@ -161,11 +161,11 @@ fn compile(work : &Path, program : &Path, name : &str) -> Result<PathBuf, String
         const CREATE_NO_WINDOW : u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = command.output().map_err(|e| say!("derleyici çalıştırılamadı: {e}", "the compiler does not run: {e}"))?;
+    let output = command.output().map_err(|e| say!("derleyici çalıştırılamadı: {e}", "the compiler does not run: {e}" | "der Compiler startet nicht: {e}"))?;
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
         let text = text.lines().take(9).collect::<Vec<_>>().join("\n");
-        return Err(say!("çevrilen kod derlenemedi:\n{text}", "the translated code could not be compiled:\n{text}"));
+        return Err(say!("çevrilen kod derlenemedi:\n{text}", "the translated code could not be compiled:\n{text}" | "der übersetzte Code ließ sich nicht kompilieren:\n{text}"));
     }
     Ok(work.join(name))
 }
@@ -180,16 +180,16 @@ pub fn read_rom(path : &Path) -> Result<Vec<u8>, String> {
     if !data.starts_with(b"PK") {
         return Ok(data);
     }
-    unpack(Cursor::new(&data), MAX_ROM).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}", path.display()))
+    unpack(Cursor::new(&data), MAX_ROM).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}" | "{} ließ sich nicht entpacken: {e}", path.display()))
 }
 
 /// The game of a ROM. Reads only the start of the file.
 pub fn title(path : &Path) -> Result<Title, String> {
-    let error = |e : std::io::Error| say!("{} okunamadı: {e}", "{} could not be read: {e}", path.display());
+    let error = |e : std::io::Error| say!("{} okunamadı: {e}", "{} could not be read: {e}" | "{} ließ sich nicht lesen: {e}", path.display());
     let mut start = Vec::new();
     File::open(path).and_then(|file| file.take(START).read_to_end(&mut start)).map_err(error)?;
     if start.starts_with(b"PK") {
-        start = unpack(File::open(path).map_err(error)?, START).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}", path.display()))?;
+        start = unpack(File::open(path).map_err(error)?, START).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}" | "{} ließ sich nicht entpacken: {e}", path.display()))?;
     }
     known(&start)
 }
@@ -211,23 +211,23 @@ fn unpack(data : impl Read + Seek, most : u64) -> Result<Vec<u8>, String> {
         file.take(most).read_to_end(&mut rom).map_err(|e| e.to_string())?;
         return Ok(rom);
     }
-    Err(say!("içinde .nds dosyası yok", "there is no .nds file in it"))
+    Err(say!("içinde .nds dosyası yok", "there is no .nds file in it" | "darin ist keine .nds-Datei"))
 }
 
 pub fn read(path : &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| say!("{} okunamadı: {e}", "{} could not be read: {e}", path.display()))
+    fs::read(path).map_err(|e| say!("{} okunamadı: {e}", "{} could not be read: {e}" | "{} ließ sich nicht lesen: {e}", path.display()))
 }
 
 /// An empty folder with this name.
 fn clear(dir : &Path) -> Result<(), String> {
     let result = if dir.exists() { fs::remove_dir_all(dir) } else { Ok(()) };
-    result.and_then(|_| fs::create_dir_all(dir)).map_err(|e| say!("{} hazırlanamadı: {e}", "{} could not be made: {e}", dir.display()))
+    result.and_then(|_| fs::create_dir_all(dir)).map_err(|e| say!("{} hazırlanamadı: {e}", "{} could not be made: {e}" | "{} ließ sich nicht anlegen: {e}", dir.display()))
 }
 
 /// Copies what is in the folder `from`, also in folders inside of it.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 fn copy(from : &Path, to : &Path) -> Result<(), String> {
-    let error = |e| say!("{} kopyalanamadı: {e}", "{} could not be copied: {e}", from.display());
+    let error = |e| say!("{} kopyalanamadı: {e}", "{} could not be copied: {e}" | "{} ließ sich nicht kopieren: {e}", from.display());
     fs::create_dir_all(to).map_err(error)?;
     for entry in fs::read_dir(from).map_err(error)? {
         let entry = entry.map_err(error)?;

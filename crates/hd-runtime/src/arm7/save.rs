@@ -71,9 +71,9 @@ impl Save {
             Ok(data) if data.len() == SIZE => save.data = data,
             Ok(data) => return Err(crate::say!(
                     "{}: kayıt {SIZE} bayt olmalı, bu {} bayt",
-                    "{}: a save has {SIZE} bytes, this has {}", path.display(), data.len())),
+                    "{}: a save has {SIZE} bytes, this has {}" | "{}: ein Spielstand hat {SIZE} Bytes, dieser {}", path.display(), data.len())),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(crate::say!("{} okunamadı: {e}", "{} could not be read: {e}", path.display())),
+            Err(e) => return Err(crate::say!("{} okunamadı: {e}", "{} could not be read: {e}" | "{} ließ sich nicht lesen: {e}", path.display())),
         }
         save.path = Some(path);
         Ok(save)
