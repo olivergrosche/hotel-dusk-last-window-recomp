@@ -3,22 +3,23 @@
 //! the program. Nothing of this may ever be given to others.
 
 use hd_recomp::modules::Module;
-use hd_runtime::say;
-use std::fs;
+use hd_runtime::{Title, say};
+use hd_rom::TITLES;
+use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use zip::ZipArchive;
 
-/// The European version, the only one whose addresses the runtime knows.
-const GAME : &[u8; 4] = if cfg!(feature = "last-window") { b"YLUP" } else { b"AWIP" };
-/// Its name, and in short for the window.
-pub const NAME : &str = if cfg!(feature = "last-window") { "Last Window: The Secret of Cape West" } else { "Hotel Dusk: Room 215" };
-pub const TITLE : &str = if cfg!(feature = "last-window") { "Last Window" } else { "Hotel Dusk" };
-
 /// The translated code. RecompLauncher knows the first name.
-const LIBRARY : &str = if cfg!(target_os = "android") { "game.so" } else { "game.dll" };
+/// Each game has its own, so that changing between them does not take long.
+fn names(title : Title) -> (&'static str, &'static str) {
+    match title {
+        Title::HotelDusk => (if cfg!(target_os = "android") { "game.so" } else { "game.dll" }, "game.txt"),
+        Title::LastWindow => (if cfg!(target_os = "android") { "last-window.so" } else { "last-window.dll" }, "last-window.txt"),
+    }
+}
 
 /// Folder of the compiler, next to the program.
 #[cfg_attr(target_os = "android", allow(dead_code))]
@@ -30,39 +31,51 @@ const SOURCES : [(&str, &str); 2] = [
     ("hd_library.c", include_str!("../include/hd_library.c")),
 ];
 
-/// The code in the ROM and where it starts, or why the ROM cannot be used.
-pub fn code(rom : &[u8]) -> Result<(Vec<Module>, u32), String> {
-    is_known(rom)?;
-    hd_recomp::code(rom).map_err(|e| {
-        eprintln!("{e}");
-        say!("ROM dosyası bozuk", "the ROM file is damaged")
-    })
+/// The code in a ROM and where it starts.
+pub struct Code {
+    pub title : Title,
+    modules : Vec<Module>,
+    entry : u32,
 }
 
-fn is_known(rom : &[u8]) -> Result<(), String> {
-    match hd_rom::game_code(rom) {
-        Some(code) if code == *GAME => Ok(()),
-        Some(code) if code.starts_with(&GAME[..3]) => {
-            Err(say!(
-                "bu ROM oyunun başka bir bölge sürümü, Avrupa sürümü ({}) gerekiyor",
-                "this ROM is the game for another region, the European version ({}) is needed",
-                String::from_utf8_lossy(GAME)
-            ))
-        }
-        _ => Err(say!("bu dosya {NAME} ROM'u değil", "this file is not a ROM of {NAME}")),
+/// The code, or why the ROM cannot be used.
+pub fn code(rom : &[u8]) -> Result<Code, String> {
+    let title = known(rom)?;
+    let (modules, entry) = hd_recomp::code(rom).map_err(|e| {
+        eprintln!("{e}");
+        say!("ROM dosyası bozuk", "the ROM file is damaged")
+    })?;
+    Ok(Code { title, modules, entry })
+}
+
+/// The game of a ROM, or why it cannot be used. The first bytes are enough.
+fn known(rom : &[u8]) -> Result<Title, String> {
+    if let Some(title) = Title::of(rom) {
+        return Ok(title);
+    }
+    // The last letter is the region
+    let code = hd_rom::game_code(rom).unwrap_or_default();
+    match TITLES.into_iter().find(|title| title.code()[..3] == code[..3]) {
+        Some(title) => Err(say!(
+            "bu ROM {} oyununun başka bir bölge sürümü, Avrupa sürümü ({}) gerekiyor",
+            "this ROM is {} for another region, the European version ({}) is needed",
+            title.full_name(), String::from_utf8_lossy(&title.code())
+        )),
+        None => Err(say!("bu dosya Hotel Dusk ya da Last Window ROM'u değil", "this file is not a ROM of Hotel Dusk or Last Window")),
     }
 }
 
 /// The library for the code of a ROM, in the folder `dir`. If it is not there
 /// yet it is made, which takes some seconds; `progress` gets the part that is
 /// done and what comes now.
-pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : impl Fn(f32, &str)) -> Result<PathBuf, String> {
+pub fn library(Code { title, modules, entry } : Code, dir : &Path, progress : impl Fn(f32, &str)) -> Result<PathBuf, String> {
     let program = program()?;
     // Copies of the saved games leave out what is in a folder with this name
     let dir = dir.join("cache");
     // RecompLauncher waits for a file whose name it knows, so what the library
     // belongs to is in a file of its own
-    let (library, note) = (dir.join(LIBRARY), dir.join("game.txt"));
+    let (name, note) = names(title);
+    let (library, note) = (dir.join(name), dir.join(note));
 
     // Another program or other code needs another library. Texts and pictures
     // of the ROM may change
@@ -78,15 +91,14 @@ pub fn library((modules, entry) : (Vec<Module>, u32), dir : &Path, progress : im
     let work = dir.join("work");
     progress(0.1, &say!("Oyunun kodu çevriliyor", "Translating the game"));
     clear(&work)?;
-    let done = hd_recomp::translate::translate(hd_recomp::translate::by_code(*GAME)?, &modules, entry, &work)?;
-    if done.missing > 1 {
-        eprintln!("{} fonksiyon çevrilemedi", done.missing);
-    }
+    let done = hd_recomp::translate::translate(hd_recomp::translate::game(title), &modules, entry, &work)?;
+    // These run from the memory, one instruction at a time
+    eprintln!("{} fonksiyon çevrilemedi", done.missing);
     for (name, content) in SOURCES {
         hd_recomp::extract::write(&work.join(name), content.as_bytes())?;
     }
     progress(0.6, &say!("Çevrilen kod derleniyor", "Compiling the translated code"));
-    let made = compile(&work, &program)?;
+    let made = compile(&work, &program, name)?;
 
     // Only a complete library gets its name, and the note comes last. The old
     // library cannot be replaced while another window plays with it
@@ -138,10 +150,10 @@ typedef unsigned char uint8_t; typedef unsigned short uint16_t; typedef unsigned
 }
 
 /// Runs the compiler in the folder `work`, which has all files.
-fn compile(work : &Path, program : &Path) -> Result<PathBuf, String> {
+fn compile(work : &Path, program : &Path, name : &str) -> Result<PathBuf, String> {
     let list = fs::read_to_string(work.join("files.txt")).map_err(|e| say!("files.txt okunamadı: {e}", "files.txt could not be read: {e}"))?;
     let mut command = compiler(work, program)?;
-    command.args(["-I.", "-shared", "-DHD_LIBRARY", "-o", LIBRARY, "hd_library.c"]);
+    command.args(["-I.", "-shared", "-DHD_LIBRARY", "-o", name, "hd_library.c"]);
     command.args(list.lines()).current_dir(work).stdin(Stdio::null());
     #[cfg(windows)]
     {
@@ -155,7 +167,7 @@ fn compile(work : &Path, program : &Path) -> Result<PathBuf, String> {
         let text = text.lines().take(9).collect::<Vec<_>>().join("\n");
         return Err(say!("çevrilen kod derlenemedi:\n{text}", "the translated code could not be compiled:\n{text}"));
     }
-    Ok(work.join(LIBRARY))
+    Ok(work.join(name))
 }
 
 /// The files that can hold the game.
@@ -168,21 +180,35 @@ pub fn read_rom(path : &Path) -> Result<Vec<u8>, String> {
     if !data.starts_with(b"PK") {
         return Ok(data);
     }
-    unpack(&data).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}", path.display()))
+    unpack(Cursor::new(&data), MAX_ROM).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}", path.display()))
 }
 
-/// Source of the calls: docs.rs/zip.
-fn unpack(data : &[u8]) -> Result<Vec<u8>, String> {
-    // The largest cards of the console; the size in the zip may be a lie
-    const MAX_ROM : u64 = 512 << 20;
-    let mut archive = ZipArchive::new(Cursor::new(data)).map_err(|e| e.to_string())?;
+/// The game of a ROM. Reads only the start of the file.
+pub fn title(path : &Path) -> Result<Title, String> {
+    let error = |e : std::io::Error| say!("{} okunamadı: {e}", "{} could not be read: {e}", path.display());
+    let mut start = Vec::new();
+    File::open(path).and_then(|file| file.take(START).read_to_end(&mut start)).map_err(error)?;
+    if start.starts_with(b"PK") {
+        start = unpack(File::open(path).map_err(error)?, START).map_err(|e| say!("{} açılamadı: {e}", "{} could not be unpacked: {e}", path.display()))?;
+    }
+    known(&start)
+}
+
+/// The game code is in the first bytes of a ROM.
+const START : u64 = 0x20;
+/// The largest cards of the console; the size in a zip may be a lie.
+const MAX_ROM : u64 = 512 << 20;
+
+/// The ROM in a zip, but not more bytes than `most`. Source of the calls: docs.rs/zip.
+fn unpack(data : impl Read + Seek, most : u64) -> Result<Vec<u8>, String> {
+    let mut archive = ZipArchive::new(data).map_err(|e| e.to_string())?;
     for number in 0..archive.len() {
         let file = archive.by_index(number).map_err(|e| e.to_string())?;
         if !file.name().is_ok_and(|name| name.to_lowercase().ends_with(".nds")) {
             continue;
         }
         let mut rom = Vec::new();
-        file.take(MAX_ROM).read_to_end(&mut rom).map_err(|e| e.to_string())?;
+        file.take(most).read_to_end(&mut rom).map_err(|e| e.to_string())?;
         return Ok(rom);
     }
     Err(say!("içinde .nds dosyası yok", "there is no .nds file in it"))
@@ -224,12 +250,12 @@ mod tests {
     #[test]
     fn only_the_known_rom() {
         let rom = |code : &[u8]| [&[0; 12], code, &[0; 16]].concat();
-        assert_eq!(is_known(&rom(GAME)), Ok(()));
-        assert!(is_known(&rom(&[&GAME[..3], b"E"].concat())).unwrap_err().contains("another region"));
-        assert!(is_known(&rom(b"ABCP")).unwrap_err().contains("not a ROM"));
-        assert!(is_known(&[0; 5]).is_err());
+        assert_eq!(known(&rom(b"AWIP")), Ok(Title::HotelDusk));
+        assert!([b"AWIE", b"YLUE"].iter().all(|code| known(&rom(*code)).unwrap_err().contains("another region")));
+        assert!(known(&rom(b"ABCP")).unwrap_err().contains("not a ROM"));
+        assert!(known(&[0; 5]).is_err());
         // Right game, but the rest of the file is missing
-        assert!(code(&rom(GAME)).is_err_and(|e| e.contains("damaged")));
+        assert!(code(&rom(b"AWIP")).is_err_and(|e| e.contains("damaged")));
     }
 
     /// The ROM is found in a zip behind another file, and only there.
@@ -243,9 +269,11 @@ mod tests {
             }
             writer.finish().unwrap().into_inner()
         };
-        assert_eq!(unpack(&zip(["read.me", "x/Game.NDS"])), Ok("x/Game.NDS".repeat(100).into_bytes()));
-        assert!(unpack(&zip(["read.me", "nds"])).is_err_and(|e| e.contains(".nds")));
-        assert!(unpack(b"PK").is_err());
+        let found = |names, most| unpack(Cursor::new(zip(names)), most);
+        assert_eq!(found(["read.me", "x/Game.NDS"], MAX_ROM), Ok("x/Game.NDS".repeat(100).into_bytes()));
+        assert_eq!(found(["read.me", "x/Game.NDS"], 6), Ok(b"x/Game".to_vec()));
+        assert!(found(["read.me", "nds"], MAX_ROM).is_err_and(|e| e.contains(".nds")));
+        assert!(unpack(Cursor::new(b"PK"), MAX_ROM).is_err());
     }
 
     /// Folders are copied with what is in them, and emptied.

@@ -150,7 +150,10 @@ pub fn line_started(mem : &mut Memory, line : usize) {
 
 /// Whether each picture is mixed with all the ones before it: half of the new
 /// one, and half of the bank that it goes to and that is on the screen, by the
-/// upper half of DISPCNT. Both games do so where the player walks.
+/// upper half of DISPCNT. Both games do so where the player walks. The camera
+/// moves by half a pixel to and fro, so on the DS that makes edges smooth. The
+/// graphics card smooths them itself, and `camera` stands still for it; then all
+/// that is left would be a trail behind everything that moves.
 fn mixes_scenes(control : u32, shown : u16) -> bool {
     let bits = |shift : u32, mask : u32| control >> shift & mask;
     let is_same_bank = shown & 3 == 2 && shown as u32 >> 2 & 3 == bits(16, 3) && bits(18, 3) == bits(26, 3);
@@ -194,6 +197,8 @@ pub fn capture_line(artist : &mut Artist, control : u32, line : usize, picture :
     if bits(29, 3) != 0 && bits(25, 1) == 1 {
         artist.note("ana bellekten resim yakalama");
     }
+    let shown_bank = artist.registers.get(BASE + DISPCNT + 2);
+    let kind = if artist.has_painter() && mixes_scenes(control, shown_bank) { 0 } else { bits(29, 3) };
     for (x, shown) in picture.iter().enumerate().take(width) {
         // The color, and whether the pixel is visible
         let first = || match (bits(24, 1), artist.scene.get(line * WIDTH + x)) {
@@ -209,7 +214,7 @@ pub fn capture_line(artist : &mut Artist, control : u32, line : usize, picture :
             let value = artist.vram.read16(Area::Plain, at);
             (Tone { color : rgb(value), origin : artist.origins.find(at, value) }, value & OPAQUE != 0)
         };
-        let (tone, visible) = match bits(29, 3) {
+        let (tone, visible) = match kind {
             0 => first(),
             1 => second(),
             _ => {

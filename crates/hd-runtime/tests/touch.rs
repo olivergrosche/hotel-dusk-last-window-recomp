@@ -3,8 +3,6 @@
 //! a ROM.
 #![cfg(has_generated)]
 
-#![cfg(not(feature = "last-window"))] // looks at code of Hotel Dusk
-
 use hd_runtime::{Cpu, Memory, call, settings};
 
 /// R0 = where to put the conversion, made from the user settings. All zero if

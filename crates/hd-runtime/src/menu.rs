@@ -9,7 +9,7 @@ use egui::{Align2, Area, Color32, Event, FontId, Frame, Grid, Id, LayerId, Modal
 use egui_winit::State;
 use hd_runtime::dialogue::Log;
 use hd_runtime::puzzle::SkipButton;
-use hd_runtime::say;
+use hd_runtime::{Title, say};
 use hd_runtime::settings::{GAME_LANGUAGES, GameLanguage};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -77,6 +77,9 @@ struct Page {
     error : Option<String>,
     /// The player wants to leave the game.
     quits : bool,
+    /// The player wants to play the other one, which is not `title`.
+    changes_game : bool,
+    title : Title,
     /// Skips the puzzle that is open.
     skip : Arc<SkipButton>,
     /// The player pressed that button and has to say whether they mean it.
@@ -85,15 +88,15 @@ struct Page {
 
 impl Menu {
     /// `started` is the language in which the game starts now.
-    pub fn new(window : &Window, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
+    pub fn new(window : &Window, title : Title, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
         let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, None);
-        Menu { is_open : false, hint_start : None, is_known : false, page : Page { started, skip, log, ..Page::default() }, state }
+        Menu { is_open : false, hint_start : None, is_known : false, page : Page { title, started, skip, log, ..Page::default() }, state }
     }
 
     pub fn set_open(&mut self, open : bool) {
         self.is_open = open;
         self.is_known = true;
-        self.page = Page { started : self.page.started, device : self.page.device, skip : self.page.skip.clone(), log : self.page.log.clone(), ..Page::default() };
+        self.page = Page { title : self.page.title, started : self.page.started, device : self.page.device, skip : self.page.skip.clone(), log : self.page.log.clone(), ..Page::default() };
     }
 
     /// Opens the list of what was said, or closes it. While the settings are
@@ -110,6 +113,13 @@ impl Menu {
     /// The next key is for the menu, whatever it does otherwise.
     pub fn takes_key(&self) -> bool {
         self.is_open && self.page.waiting.is_some()
+    }
+
+    /// The player wants the other game. Only true once.
+    pub fn changes_game(&mut self) -> bool {
+        let changes = std::mem::take(&mut self.page.changes_game);
+        self.page.quits |= changes;
+        changes
     }
 
     pub fn quits(&self) -> bool {
@@ -349,6 +359,11 @@ impl Page {
                 if ui.button(say!("Varsayılana dön", "Back to the defaults")).clicked() {
                     settings.reset();
                     self.waiting = None;
+                }
+                // On a phone the first page of the app asks for the game
+                if cfg!(feature = "package") && !HAS_BUTTONS {
+                    let name = self.title.other().name();
+                    self.changes_game |= ui.button(say!("{name} oyna", "Play {name}")).clicked();
                 }
                 self.quits |= ui.button(say!("Oyundan çık", "Quit the game")).clicked();
                 !ui.button(if HAS_BUTTONS { say!("Kapat", "Close") } else { say!("Kapat (F1)", "Close (F1)") }).clicked()

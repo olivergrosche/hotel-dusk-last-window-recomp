@@ -3,8 +3,6 @@
 //! only exist after running hd-recomp on a ROM.
 #![cfg(has_generated)]
 
-#![cfg(not(feature = "last-window"))] // looks at code of Hotel Dusk
-
 use hd_runtime::{Cpu, Memory, call};
 
 const OVERLAY: u32 = 0x01FF_A5A0;

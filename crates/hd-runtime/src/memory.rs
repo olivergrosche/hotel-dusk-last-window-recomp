@@ -11,6 +11,7 @@ use crate::tap::Tap;
 use crate::threads::Threads;
 use crate::video::Video;
 use crate::vram::{Vram, cpu_area};
+use hd_rom::Title;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -26,6 +27,8 @@ const OAM_SIZE : usize = 0x800;
 /// Access to anything else panics; when the access comes from generated code
 /// this ends the program, after printing the address.
 pub struct Memory {
+    /// The game that runs.
+    pub title : Title,
     itcm : Vec<u8>,
     dtcm : Vec<u8>,
     /// The game chooses this address through CP15.
@@ -58,6 +61,7 @@ pub struct Memory {
 impl Default for Memory {
     fn default() -> Memory {
         Memory {
+            title : Title::default(),
             itcm : vec![0; ITCM_SIZE],
             dtcm : vec![0; DTCM_SIZE],
             dtcm_base : None,

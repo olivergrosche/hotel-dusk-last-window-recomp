@@ -10,6 +10,7 @@
 
 use super::{Parts, Reply, result};
 use crate::Memory;
+use hd_rom::Title;
 
 pub const CHANNEL : u32 = 8;
 
@@ -22,7 +23,6 @@ const READ : u16 = 0x65;
 /// Added to the number of the register in the answer to `READ`.
 const VALUE : u32 = 0x70;
 
-const IS_NEWER : bool = cfg!(feature = "last-window");
 /// The commands of the newer library: `CONTROL` is for everything but the sleep, by
 /// a number, and `WOKE` is what the ARM7 says at the end of the sleep.
 const CONTROL : u16 = 0x61;
@@ -64,11 +64,11 @@ impl Power {
     }
 
     /// Ends the sleep when the lid is open, and has a message for the game then.
-    pub(super) fn wake(&mut self, lid_closed : bool) -> Option<u32> {
+    pub(super) fn wake(&mut self, lid_closed : bool, title : Title) -> Option<u32> {
         let wakes = self.asleep.take_if(|_| !lid_closed);
         self.registers[0] |= wakes.unwrap_or(0);
         // The older ARM7 sends an empty message (0x0238e168)
-        wakes.map(|_| if IS_NEWER { WOKE << 8 } else { 0 })
+        wakes.map(|_| if title == Title::LastWindow { WOKE << 8 } else { 0 })
     }
 
     /// Switches parts of register 0, by the numbers in the table at 0x0238debc.
@@ -90,7 +90,10 @@ pub(super) fn answer(mem : &mut Memory, data : u32) -> Reply {
     let power = &mut mem.arm7.power;
     let Some(words) = power.parts.receive(data) else { return Reply::Nothing };
     let (command, first, second) = (words[0] >> 8, words[0] & 0xFF, words[1]);
-    if IS_NEWER { newer(power, command, first, second) } else { older(power, command, first, second) }
+    match mem.title {
+        Title::HotelDusk => older(power, command, first, second),
+        Title::LastWindow => newer(power, command, first, second),
+    }
 }
 
 /// The library of Last Window. `CONTROL` also switches the amplifier of the
@@ -161,9 +164,9 @@ mod tests {
     /// Last Window switches the amplifier of the microphone on, asks which lights are
     /// on, and sleeps until the lid is open.
     #[test]
-    #[cfg(feature = "last-window")]
     fn newer_library() {
         let mut mem = Memory::default();
+        mem.title = Title::LastWindow;
         let mut send = |first : u32, second : u32| {
             assert_eq!(answer(&mut mem, 0x0200_0000 | first), Reply::Nothing);
             answer(&mut mem, 0x0101_0000 | second)
@@ -173,15 +176,14 @@ mod tests {
         assert_eq!(send(0x6109, 0), Reply::Send(0x0100_6100));
         assert_eq!(send(0x610F, 1), Reply::Send(0x0100_6100));
         assert_eq!(send(0x6244, 0), Reply::Send(0x0100_6200));
-        assert_eq!((mem.arm7.power.wake(true), mem.arm7.power.is_asleep()), (None, true));
-        assert_eq!((mem.arm7.power.wake(false), mem.arm7.power.is_asleep()), (Some(0x6300), false));
+        assert_eq!((mem.arm7.power.wake(true, mem.title), mem.arm7.power.is_asleep()), (None, true));
+        assert_eq!((mem.arm7.power.wake(false, mem.title), mem.arm7.power.is_asleep()), (Some(0x6300), false));
         assert_eq!([0, 1].map(|screen| mem.arm7.power.is_lit(screen)), [true, false]);
     }
 
     /// The game sleeps from its request until the lid is open again. Then the
     /// light it asked for goes on.
     #[test]
-    #[cfg(not(feature = "last-window"))]
     fn sleeps_while_closed() {
         let mut mem = Memory::default();
         assert_eq!(answer(&mut mem, 0x0300_6000), Reply::Send(0x0100_6000));
@@ -189,16 +191,15 @@ mod tests {
         assert_eq!(answer(&mut mem, 0x0200_612C), Reply::Nothing);
         assert!(!mem.arm7.power.is_asleep());
         assert_eq!(answer(&mut mem, 0x0101_0000), Reply::Nothing);
-        assert_eq!((mem.arm7.power.wake(true), mem.arm7.power.is_asleep()), (None, true));
-        assert_eq!((mem.arm7.power.wake(false), mem.arm7.power.is_asleep()), (Some(0), false));
-        assert_eq!(mem.arm7.power.wake(false), None);
+        assert_eq!((mem.arm7.power.wake(true, mem.title), mem.arm7.power.is_asleep()), (None, true));
+        assert_eq!((mem.arm7.power.wake(false, mem.title), mem.arm7.power.is_asleep()), (Some(0), false));
+        assert_eq!(mem.arm7.power.wake(false, mem.title), None);
         assert_eq!([0, 1].map(|screen| mem.arm7.power.is_lit(screen)), [true, false]);
     }
 
     /// Both lights go off and on, as the game asks for it when it sleeps, and
     /// it can read that back.
     #[test]
-    #[cfg(not(feature = "last-window"))]
     fn switches_the_lights() {
         let mut mem = Memory::default();
         let mut switch = |number : u32| {

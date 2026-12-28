@@ -2,6 +2,7 @@
 
 use crate::dispatch::call_raw;
 use crate::{Cpu, Memory, arm7, threads, video};
+use hd_rom::Title;
 
 /// Instructions the ARM9 runs per line of the screen. A line has 2130 cycles
 /// of the 33 MHz clock (GBATEK, "DS Video Stuff"); the ARM9 runs at twice that
@@ -16,11 +17,11 @@ const LAST_WINDOW : i32 = 3200;
 /// Where the player walks there is most to do.
 const LAST_WINDOW_WALKS : i32 = 4260;
 
-fn per_line(walks : bool) -> i32 {
-    match (cfg!(feature = "last-window"), walks) {
-        (false, _) => INSTRUCTIONS_PER_LINE,
-        (true, false) => LAST_WINDOW,
-        (true, true) => LAST_WINDOW_WALKS,
+fn per_line(title : Title, walks : bool) -> i32 {
+    match (title, walks) {
+        (Title::HotelDusk, _) => INSTRUCTIONS_PER_LINE,
+        (Title::LastWindow, false) => LAST_WINDOW,
+        (Title::LastWindow, true) => LAST_WINDOW_WALKS,
     }
 }
 
@@ -32,7 +33,7 @@ fn per_line(walks : bool) -> i32 {
 pub unsafe extern "C" fn tick(cpu : *mut Cpu, mem : *mut Memory) {
     unsafe {
         while (*cpu).budget < 0 {
-            (*cpu).budget += per_line((*mem).video.walks);
+            (*cpu).budget += per_line((*mem).title, (*mem).video.walks);
             next_line(&mut *mem);
             interrupt(cpu, mem);
         }

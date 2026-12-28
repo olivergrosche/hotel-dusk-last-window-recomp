@@ -1,17 +1,23 @@
-//! Compiles the generated C code if it exists. It is derived from the ROM, so
-//! it is never in the repository; without it `has_generated` stays unset. The
-//! same with the feature `package`: that program is given to others.
+//! Compiles the generated C code of each game if it exists. It is derived from the
+//! ROM, so it is never in the repository; without it `has_generated` stays unset,
+//! or `has_generated_lw` for Last Window. The same with the feature `package`: that
+//! program is given to others.
 
 use std::path::Path;
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(has_generated, has_generated_lw)");
+    println!("cargo::rerun-if-changed=include/hd_runtime.h");
     // The folders are those of hd-recomp
-    let folder = if std::env::var_os("CARGO_FEATURE_LAST_WINDOW").is_some() { "../../generated-lw" } else { "../../generated" };
+    compile("../../generated", "hd", "has_generated");
+    compile("../../generated-lw", "lw", "has_generated_lw");
+}
+
+/// The tables have the name of the game in front.
+fn compile(folder: &str, name: &str, cfg: &str) {
     let dir = Path::new(folder);
     let list = dir.join("files.txt");
-    println!("cargo::rustc-check-cfg=cfg(has_generated)");
     println!("cargo::rerun-if-changed={}", list.display());
-    println!("cargo::rerun-if-changed=include/hd_runtime.h");
     if std::env::var_os("CARGO_FEATURE_PACKAGE").is_some() {
         return;
     }
@@ -23,6 +29,10 @@ fn main() {
     for file in &files {
         println!("cargo::rerun-if-changed={}", file.display());
     }
-    cc::Build::new().files(&files).include("include").include(dir).opt_level(2).compile("hd_generated");
-    println!("cargo::rustc-cfg=has_generated");
+    let mut build = cc::Build::new();
+    for table in ["functions", "function_count"] {
+        build.define(&format!("hd_{table}"), Some(format!("{name}_{table}").as_str()));
+    }
+    build.files(&files).include("include").include(dir).opt_level(2).compile(&format!("{name}_generated"));
+    println!("cargo::rustc-cfg={cfg}");
 }

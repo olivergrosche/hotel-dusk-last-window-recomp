@@ -39,5 +39,6 @@ pub use arm7::save::Save;
 pub use arm7::{SAMPLE_RATE, SoundOutput};
 pub use card::Card;
 pub use cpu::Cpu;
-pub use dispatch::call;
+pub use dispatch::{call, is_built_in};
+pub use hd_rom::Title;
 pub use memory::Memory;

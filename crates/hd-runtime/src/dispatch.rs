@@ -2,6 +2,7 @@
 
 use crate::overlays::Overlays;
 use crate::{Cpu, Memory, interpret};
+use hd_rom::Title;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
@@ -27,27 +28,40 @@ pub fn use_library(functions : &'static [Function]) {
 }
 
 /// Every translated function, sorted by address.
-fn functions() -> &'static [Function] {
-    LIBRARY.get().copied().unwrap_or_else(built_in)
+fn functions(title : Title) -> &'static [Function] {
+    LIBRARY.get().copied().unwrap_or_else(|| built_in(title))
+}
+
+/// Whether the code of this game is a part of the program.
+pub fn is_built_in(title : Title) -> bool {
+    !built_in(title).is_empty()
 }
 
 /// What `hd-recomp --translate` produced before this program was built.
-#[cfg(has_generated)]
-fn built_in() -> &'static [Function] {
-    // C only passes the Memory pointer back to Rust, so its layout is irrelevant
-    #[allow(improper_ctypes)]
-    unsafe extern "C" {
-        static hd_functions : Function;
-        static hd_function_count : u32;
+fn built_in(title : Title) -> &'static [Function] {
+    /// The table with this name, and how long it is.
+    #[allow(unused_macros)]
+    macro_rules! table {
+        ($functions:ident, $count:ident) => {{
+            // C only passes the Memory pointer back to Rust, so its layout is irrelevant
+            #[allow(improper_ctypes)]
+            unsafe extern "C" {
+                static $functions : Function;
+                static $count : u32;
+            }
+            // SAFETY: the generated code defines the table as a constant array with
+            // so many elements.
+            unsafe { std::slice::from_raw_parts(&raw const $functions, $count as usize) }
+        }};
     }
-    // SAFETY: the generated code defines hd_functions as a constant array with
-    // hd_function_count elements.
-    unsafe { std::slice::from_raw_parts(&raw const hd_functions, hd_function_count as usize) }
-}
-
-#[cfg(not(has_generated))]
-fn built_in() -> &'static [Function] {
-    &[]
+    match title {
+        #[cfg(has_generated)]
+        Title::HotelDusk => table!(hd_functions, hd_function_count),
+        #[cfg(has_generated_lw)]
+        Title::LastWindow => table!(lw_functions, lw_function_count),
+        #[allow(unreachable_patterns)]
+        _ => &[],
+    }
 }
 
 /// Overlays share addresses, so `loaded` decides which function is meant.
@@ -68,11 +82,14 @@ fn find(functions : &[Function], loaded : &Overlays, addr : u32) -> Result<Gener
 pub fn native(mem : &Memory, addr : u32) -> Option<GeneratedFn> {
     // For tests: everything runs from the memory, except what exchanges stacks
     static ALL : OnceLock<bool> = OnceLock::new();
-    let swaps = if cfg!(feature = "last-window") { [0x0207_13CC, 0x0207_1418] } else { [0x020C_42E0, 0x020C_432C] };
+    let swaps = match mem.title {
+        Title::HotelDusk => [0x020C_42E0, 0x020C_432C],
+        Title::LastWindow => [0x0207_13CC, 0x0207_1418],
+    };
     if *ALL.get_or_init(|| std::env::var_os("HD_INTERPRET").is_some()) && !swaps.contains(&addr) {
         return None;
     }
-    find(functions(), &mem.overlays, addr).ok()
+    find(functions(mem.title), &mem.overlays, addr).ok()
 }
 
 /// Says which functions are not translated, each one once.
@@ -152,7 +169,9 @@ mod tests {
     /// `find` relies on the order of the generated table.
     #[test]
     fn generated_table_is_sorted() {
-        assert!(functions().windows(2).all(|f| (f[0].address, f[0].overlay) < (f[1].address, f[1].overlay)));
+        for title in hd_rom::TITLES {
+            assert!(functions(title).windows(2).all(|f| (f[0].address, f[0].overlay) < (f[1].address, f[1].overlay)));
+        }
     }
 
     unsafe extern "C" fn first(_ : *mut Cpu, _ : *mut Memory) {}

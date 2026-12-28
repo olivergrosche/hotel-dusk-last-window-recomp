@@ -11,6 +11,7 @@
 
 use crate::dispatch::{call_indirect, call_raw};
 use crate::{Cpu, Memory};
+use hd_rom::Title;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Invented addresses start here, 4 bytes per PC thread. Nothing is mapped
@@ -22,8 +23,19 @@ const PARKED_END : u32 = 0xFFFF_0000;
 const STACK_SIZE : usize = 4 << 20;
 
 // Functions of the game that store and load the state of the divider
-const SAVE_DIVIDER : u32 = if cfg!(feature = "last-window") { 0x0207_6EB8 } else { 0x020C_A6C0 };
-const LOAD_DIVIDER : u32 = if cfg!(feature = "last-window") { 0x0207_6EF8 } else { 0x020C_A700 };
+const fn save_divider(title : Title) -> u32 {
+    match title {
+        Title::HotelDusk => 0x020C_A6C0,
+        Title::LastWindow => 0x0207_6EB8,
+    }
+}
+
+const fn load_divider(title : Title) -> u32 {
+    match title {
+        Title::HotelDusk => 0x020C_A700,
+        Title::LastWindow => 0x0207_6EF8,
+    }
+}
 
 // A stored thread, as the game lays it out (0x020c4274): CPSR, R0-R14, PC + 4,
 // R13 of supervisor mode and the state of the divider
@@ -176,7 +188,7 @@ unsafe extern "C" fn save_context(cpu : *mut Cpu, mem : *mut Memory) {
     let (thread, lr) = unsafe { push_r0_lr(&mut *cpu, &mut *mem) };
     unsafe {
         (*cpu).r[0] = thread + DIVIDER;
-        call_raw(SAVE_DIVIDER, cpu, mem);
+        call_raw(save_divider((*mem).title), cpu, mem);
     }
     let (cpu, mem) = unsafe { (&mut *cpu, &mut *mem) };
     cpu.r[13] += 8;
@@ -204,7 +216,7 @@ unsafe extern "C" fn load_context(cpu : *mut Cpu, mem : *mut Memory) {
     let (thread, lr) = unsafe { push_r0_lr(&mut *cpu, &mut *mem) };
     unsafe {
         (*cpu).r[0] = thread + DIVIDER;
-        call_raw(LOAD_DIVIDER, cpu, mem);
+        call_raw(load_divider((*mem).title), cpu, mem);
     }
     let next = {
         let (cpu, mem) = unsafe { (&mut *cpu, &mut *mem) };
@@ -238,8 +250,8 @@ pub mod tests {
 
     /// Stand-ins for functions of the game, found by address during tests.
     pub const GAME : &[(u32, GeneratedFn)] = &[
-        (SAVE_DIVIDER, nothing),
-        (LOAD_DIVIDER, nothing),
+        (save_divider(Title::HotelDusk), nothing),
+        (load_divider(Title::HotelDusk), nothing),
         (FIRST, first),
         (SECOND, second),
         (THIRD, third),

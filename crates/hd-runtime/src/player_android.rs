@@ -2,7 +2,7 @@
 //! the ROM and shows messages, see crates/hd-android.
 
 use crate::prepare;
-use hd_runtime::say;
+use hd_runtime::{Title, say};
 use std::fs;
 use std::path::PathBuf;
 
@@ -11,9 +11,9 @@ pub fn folder() -> Result<PathBuf, String> {
     std::env::var_os("HD_FILES").map(PathBuf::from).ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known"))
 }
 
-/// The copy of the ROM that the app has made.
-pub fn choose_rom() -> Result<Option<PathBuf>, String> {
-    let rom = folder()?.join("game.nds");
+/// The copy of the ROM that the app has made. Its first page asks which game to play.
+pub fn choose_rom(_ : Option<Title>) -> Result<Option<PathBuf>, String> {
+    let rom = folder()?.join(std::env::var_os("HD_ROM").unwrap_or("game.nds".into()));
     let known = prepare::read_rom(&rom).and_then(|data| prepare::code(&data));
     if let Err(error) = known {
         // The next start asks for another one
@@ -21,6 +21,11 @@ pub fn choose_rom() -> Result<Option<PathBuf>, String> {
         return Err(error);
     }
     Ok(Some(rom))
+}
+
+/// There the player goes back to the first page for that.
+pub fn start(_ : Title) -> Result<(), String> {
+    Ok(())
 }
 
 /// Leaves an error where the app looks for it when the game is over.

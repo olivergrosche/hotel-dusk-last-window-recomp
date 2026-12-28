@@ -1,6 +1,9 @@
 //! NDS ROM reader: locates the parts of a ROM without interpreting their contents.
 
+mod title;
 pub mod lzrev;
+
+pub use title::{TITLES, Title};
 
 use std::ops::Range;
 

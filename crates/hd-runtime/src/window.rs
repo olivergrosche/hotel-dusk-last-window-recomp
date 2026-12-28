@@ -14,7 +14,7 @@ use crate::speaker::Control;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
-use hd_runtime::{language, say};
+use hd_runtime::{Title, language, say};
 use hd_runtime::video::{FAST, HEIGHT, Input, Output, Pen, Player, Screens, Shown, WIDTH};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
@@ -192,6 +192,7 @@ impl Drop for End {
 /// settings of the player are in the file `path`; the speakers follow `control`,
 /// and the menu presses `skip` and shows the `log`.
 pub fn run(
+    title : Title,
     path : PathBuf,
     control : Arc<Control>,
     skip : Arc<SkipButton>,
@@ -225,6 +226,7 @@ pub fn run(
     // RecompLauncher says so when the player sits in front of a television
     settings.full |= std::env::var("RECOMPLAUNCHER_MODE").is_ok_and(|mode| mode == "bigpicture");
     let mut book = Book {
+        title,
         shared,
         settings,
         path,
@@ -258,6 +260,7 @@ type Game = JoinHandle<Result<(), String>>;
 
 /// The window and what the player does in it.
 struct Book {
+    title : Title,
     shared : Link,
     settings : Settings,
     /// The file of the settings.
@@ -304,10 +307,10 @@ impl ApplicationHandler<Event> for Book {
             self.rest(false);
             return;
         }
-        match open(events, self.settings.gap) {
+        match open(events, self.title, self.settings.gap) {
             Ok((window, screen, painter)) => {
                 apply(&self.settings, &window, &screen, &self.control);
-                let menu = Menu::new(&window, self.settings.game, self.skip.clone(), self.log.clone());
+                let menu = Menu::new(&window, self.title, self.settings.game, self.skip.clone(), self.log.clone());
                 self.open = Some((window, screen, menu));
                 self.game = self.start.take().map(|start| start(painter));
                 self.open.iter().for_each(|(window, ..)| window.request_redraw());
@@ -385,7 +388,7 @@ impl ApplicationHandler<Event> for Book {
                     false if HAS_BUTTONS => {
                         let size = window.inner_size();
                         let pushed : Vec<_> = self.pushed.iter().map(|(_, button)| *button).collect();
-                        Some(menu.buttons(window, &buttons::spots((size.width, size.height), screen.place()), &pushed))
+                        Some(menu.buttons(window, &buttons::spots(self.title, (size.width, size.height), screen.place()), &pushed))
                     }
                     false => menu.hint(window)
                 };
@@ -415,7 +418,7 @@ impl ApplicationHandler<Event> for Book {
                 let down = matches!(touch.phase, TouchPhase::Started | TouchPhase::Moved);
                 if HAS_BUTTONS && !was_open && touch.phase == TouchPhase::Started {
                     let size = window.inner_size();
-                    let spots = buttons::spots((size.width, size.height), screen.place());
+                    let spots = buttons::spots(self.title, (size.width, size.height), screen.place());
                     match buttons::at(&spots, touch.location.cast::<f32>().into()) {
                         Some(Button::Menu) => menu.set_open(true),
                         Some(Button::Log) => menu.toggle_log(),
@@ -504,8 +507,13 @@ impl Book {
         self.pads = held;
     }
 
-    fn quit(&self, events : &ActiveEventLoop) {
-        if self.open.as_ref().is_some_and(|(.., menu)| menu.quits()) {
+    fn quit(&mut self, events : &ActiveEventLoop) {
+        let Some((.., menu)) = &mut self.open else { return };
+        if menu.changes_game() && let Err(error) = crate::player::start(self.title.other()) {
+            menu.set_error(Some(error));
+            return;
+        }
+        if menu.quits() {
             events.exit();
         }
     }
@@ -621,7 +629,7 @@ fn press(fingers : &mut Vec<(Finger, PhysicalPosition<f64>)>, finger : Finger, a
 
 /// Opens the window in the middle of the monitor, as large as four fifths of
 /// it. The pages are `gap` pixels apart.
-fn open(events : &ActiveEventLoop, gap : u8) -> Result<(Arc<Window>, Screen, Painter), String> {
+fn open(events : &ActiveEventLoop, title : Title, gap : u8) -> Result<(Arc<Window>, Screen, Painter), String> {
     let (book, widest) = (book_size(gap), book_size(HINGE));
     if cfg!(target_os = "android") {
         // The app has one window, as large as the screen
@@ -635,7 +643,7 @@ fn open(events : &ActiveEventLoop, gap : u8) -> Result<(Arc<Window>, Screen, Pai
     let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5)).scale.max(1.0);
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
-        .with_title(crate::prepare::TITLE)
+        .with_title(title.name())
         .with_inner_size(size)
         .with_min_inner_size(PhysicalSize::new(widest.0, widest.1))
         .with_visible(false);

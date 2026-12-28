@@ -59,7 +59,7 @@ pub fn run(mem : &mut Memory) {
     if mem.arm7.count != Some(0) {
         return start_up(mem);
     }
-    let wakes = mem.arm7.power.wake(mem.video.input.lid_closed);
+    let wakes = mem.arm7.power.wake(mem.video.input.lid_closed, mem.title);
     mem.arm7.answers.extend(wakes.map(|data| data << 6 | power::CHANNEL));
     if !mem.arm7.power.is_asleep() {
         if mem.read16(VCOUNT) as usize == HEIGHT {

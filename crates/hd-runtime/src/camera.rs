@@ -1,6 +1,7 @@
 //! Keeps the camera of the 3D scenes still.
 
 use crate::{Cpu, Memory};
+use hd_rom::Title;
 
 /// The game is about to place the camera. R1 is 1 for every other picture: the
 /// camera then stands about half a pixel further to the right and up, and the
@@ -15,12 +16,17 @@ use crate::{Cpu, Memory};
 unsafe extern "C" fn camera_placed(cpu : *mut Cpu, mem : *const Memory) {
     let (cpu, mem) = unsafe { (&mut *cpu, &*mem) };
     if mem.video.studio.has_painter() {
-        cpu.r[ODD] = 0;
+        cpu.r[odd(mem.title)] = 0;
     }
 }
 
 /// The register that is odd when the camera shall be moved.
-const ODD : usize = if cfg!(feature = "last-window") { 0 } else { 1 };
+fn odd(title : Title) -> usize {
+    match title {
+        Title::HotelDusk => 1,
+        Title::LastWindow => 0,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -32,15 +38,18 @@ mod tests {
     #[test]
     fn still_for_the_graphics_card() {
         let (mut cpu, mut mem) = (Cpu::default(), Memory::default());
-        cpu.r[ODD] = 1;
+        (cpu.r[0], cpu.r[1]) = (5, 1);
         unsafe { camera_placed(&mut cpu, &mem) };
-        assert_eq!(cpu.r[ODD], 1);
+        assert_eq!((cpu.r[0], cpu.r[1]), (5, 1));
         // Borrowed from the other tests, which wait as long
         let mut painter = gpu::tests::painter();
         let has_card = painter.is_some();
         mem.video.studio.set_painter(painter.take());
         unsafe { camera_placed(&mut cpu, &mem) };
+        let hotel_dusk = (cpu.r[0], cpu.r[1]);
+        mem.title = Title::LastWindow;
+        unsafe { camera_placed(&mut cpu, &mem) };
         *painter = mem.video.studio.take_painter();
-        assert_eq!(cpu.r[ODD], if has_card { 0 } else { 1 });
+        assert_eq!([hotel_dusk, (cpu.r[0], cpu.r[1])], if has_card { [(5, 0), (0, 0)] } else { [(5, 1); 2] });
     }
 }
