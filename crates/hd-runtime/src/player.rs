@@ -101,7 +101,13 @@ pub fn fulfil(wish : Wish, window : &Window) -> Option<String> {
             crate::patch_folder(&rom(title)?, title).and_then(|folder| copy(&from, &folder.join(&name))).map(|_| say!("Eklendi: {}", "Added: {}" | "Hinzugefügt: {}", name.to_string_lossy()))
         }
     };
-    Some(result.unwrap_or_else(|error| error))
+    Some(result.unwrap_or_else(|error| capital(&error)))
+}
+
+/// Errors are parts of sentences elsewhere. Here they stand alone.
+fn capital(text : &str) -> String {
+    let mut letters = text.chars();
+    letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
 
 fn copy(from : &Path, to : &Path) -> Result<(), String> {
@@ -185,6 +191,11 @@ pub fn show(message : &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capital_letter() {
+        assert_eq!(["", "das ist", "über"].map(capital), ["", "Das ist", "Über"]);
+    }
 
     /// The saved game that was there before stays next to the new one.
     #[test]
