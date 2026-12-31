@@ -23,6 +23,21 @@ pub fn change(state : State) {
     CHANGED.notify_one();
 }
 
+/// How strong the gamepad shall rumble, if Java has not asked for that yet.
+static KICK : Mutex<Option<f32>> = Mutex::new(None);
+static KICKED : Condvar = Condvar::new();
+
+/// The gamepad rumbles for a moment.
+pub fn kick(strength : f32) {
+    *KICK.lock().unwrap() = Some(strength);
+    KICKED.notify_one();
+}
+
+/// Waits for the next kick and says how strong it is.
+pub fn wait_for_kick() -> f32 {
+    KICKED.wait_while(KICK.lock().unwrap(), |kick| kick.is_none()).unwrap().take().unwrap_or_default()
+}
+
 /// What it was after the last `wait`.
 pub struct Pads(State);
 

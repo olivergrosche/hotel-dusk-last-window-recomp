@@ -36,6 +36,7 @@ mod timers;
 pub mod video;
 mod vram;
 
+pub use arm7::rumble::RumbleOutput;
 pub use arm7::save::Save;
 pub use arm7::{SAMPLE_RATE, SoundOutput};
 pub use card::Card;

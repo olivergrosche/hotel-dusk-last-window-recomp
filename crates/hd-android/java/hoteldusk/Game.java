@@ -2,6 +2,8 @@ package hoteldusk;
 
 import android.app.NativeActivity;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.InputDevice;
@@ -18,6 +20,8 @@ import android.view.WindowManager;
 public class Game extends NativeActivity {
     static native void touch(int id, int phase, float x, float y);
     static native void back();
+    /** Waits until the gamepad shall rumble, and says how strong, from 1 to 255. */
+    static native int kick();
     static native void pad(int held, float x, float y, float rightX, float rightY);
 
     /** In the order of the buttons in pad/phone.rs. */
@@ -52,6 +56,37 @@ public class Game extends NativeActivity {
         getWindow().takeInputQueue(null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
+        if (!(this instanceof Start)) startRumble();
+    }
+
+    /** In milliseconds, as in pad.rs. The next kick begins again. */
+    private static final int KICK = 100;
+
+    private void startRumble() {
+        Thread thread = new Thread(() -> {
+            while (true) {
+                int strength = kick();
+                try {
+                    Vibrator vibrator = findVibrator();
+                    if (vibrator != null) vibrator.vibrate(VibrationEffect.createOneShot(KICK, strength));
+                } catch (RuntimeException e) {
+                    // The gamepad has just gone
+                }
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** That of a gamepad. The phone or tablet itself never vibrates. */
+    @SuppressWarnings("deprecation")
+    private Vibrator findVibrator() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual() || !device.supportsSource(InputDevice.SOURCE_GAMEPAD)) continue;
+            if (device.getVibrator().hasVibrator()) return device.getVibrator();
+        }
+        return null;
     }
 
     @Override

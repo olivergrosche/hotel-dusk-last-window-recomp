@@ -803,6 +803,7 @@ fn apply(settings : &Settings, window : &Window, screen : &mut Screen, control :
     screen.set_size(settings.size as f32 / 100.0, settings.covers);
     screen.set_smooth(settings.soft, settings.sharp, settings.text);
     control.volume.store(settings.volume, Relaxed);
+    pad::RUMBLES.store(settings.rumble, Relaxed);
     if window.fullscreen().is_some() != settings.full {
         // On the monitor where the window is
         window.set_fullscreen(settings.full.then_some(Fullscreen::Borderless(None)));

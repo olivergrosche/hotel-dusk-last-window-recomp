@@ -44,7 +44,7 @@ struct Alarm {
 }
 
 /// The game counts the time of an alarm in this many bus clocks.
-const CLOCKS_PER_TICK : i64 = 64;
+pub const CLOCKS_PER_TICK : i64 = 64;
 
 #[derive(Default)]
 pub struct Sound {

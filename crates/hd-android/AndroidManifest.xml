@@ -3,6 +3,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.olivergrosche.hotelduskandlastwindow">
     <!-- For the achievements of RecompLauncher, over a socket of the device itself -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the rumble of the games -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400000" android:required="false" />
     <!-- extractNativeLibs: the compiler is a program, which only runs from a folder -->

@@ -217,6 +217,10 @@ fn boot(
     mem.load(header.ram_address, arm9);
     mem.load(0x027F_FE00, rom.get(..HEADER_SIZE).ok_or("dosya header için çok kısa")?);
     mem.write16(0x027F_FC40, 1); // started from a cartridge
+    // What is in the GBA slot: 0xffff is nothing, and in a Rumble Pak the bit of the
+    // motor is 0. The games compare it with what they read there (0x020ce98c)
+    let slot = mem.read16(0x0801_FFFE);
+    mem.write16(0x027F_FC30, slot);
     settings::write(&mut mem, language);
     mem.io.card = Card::new(rom);
     mem.arm7.save = save;
@@ -233,6 +237,7 @@ fn boot(
     mem.video.set_scene_started(Box::new(window::scene_started));
     // Without a window everything happens one after the other
     if frames.is_none() {
+        mem.arm7.rumble.output = Some(Box::new(pad::kick));
         #[cfg(target_os = "android")]
         mem.video.studio.work_apart(android::help_game);
         #[cfg(not(target_os = "android"))]

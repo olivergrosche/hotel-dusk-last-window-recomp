@@ -4,6 +4,7 @@
 mod clock;
 mod microphone;
 mod power;
+pub mod rumble;
 pub mod save;
 mod sound;
 mod touch;
@@ -43,6 +44,7 @@ pub struct Arm7 {
     pub power : power::Power,
     microphone : microphone::Microphone,
     touch : touch::Touch,
+    pub rumble : rumble::Rumble,
     /// What was already reported.
     seen : BTreeSet<String>,
 }
@@ -67,6 +69,7 @@ pub fn run(mem : &mut Memory) {
             mem.write32(PICTURES, count.wrapping_add(1));
         }
         with_sound(mem, |sound, mem| sound.next_line(mem));
+        mem.arm7.rumble.next_line();
         let rang = mem.arm7.sound.as_mut().map(|sound| std::mem::take(&mut sound.rang)).unwrap_or_default();
         mem.arm7.answers.extend(rang.into_iter().map(|data| data << 6 | sound::CHANNEL));
         let line = mem.read16(VCOUNT);
@@ -150,6 +153,7 @@ fn handle(mem : &mut Memory, message : u32) {
         (touch::CHANNEL, 0) => touch::answer(mem, data),
         (power::CHANNEL, 0) => power::answer(mem, data),
         (microphone::CHANNEL, 0) => microphone::answer(mem, data),
+        (rumble::CHANNEL, 0) => rumble::answer(mem, data),
         (save::CHANNEL, 1) => save::answer(mem, data),
         _ => Reply::Unknown,
     };

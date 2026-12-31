@@ -7,6 +7,8 @@ pub mod source;
 use crate::controls::PADS;
 pub use source::Button;
 use source::Pads;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// How far the stick has to be moved. Two directions at once are possible.
@@ -17,6 +19,31 @@ const REST : f32 = 0.15;
 
 /// How often the pen moves.
 const TICK : Duration = Duration::from_millis(8);
+
+/// The player wants the gamepad to rumble.
+pub static RUMBLES : AtomicBool = AtomicBool::new(false);
+
+/// So long a gamepad answers to one kick of the Rumble Pak, whose own motor only jerks.
+/// The next kick begins again, so that many make one long rumble.
+pub const KICK : Duration = Duration::from_millis(100);
+
+/// The weakest kick that can be felt.
+const WEAKEST : f32 = 0.25;
+
+/// The Rumble Pak of the game has kicked.
+pub fn kick(strength : f32) {
+    /// The kick that is still felt, and how strong it is.
+    static LAST : Mutex<Option<(Instant, f32)>> = Mutex::new(None);
+    if !RUMBLES.load(Relaxed) {
+        return;
+    }
+    let mut last = LAST.lock().unwrap();
+    // A weak one must not end a strong one
+    if last.is_none_or(|(time, old)| time.elapsed() > KICK || strength >= old) {
+        *last = Some((Instant::now(), strength));
+        source::kick(strength.max(WEAKEST));
+    }
+}
 
 /// What the player does with it.
 pub struct State {

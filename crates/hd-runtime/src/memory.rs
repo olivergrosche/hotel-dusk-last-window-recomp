@@ -22,6 +22,10 @@ const WRAM_SIZE : usize = 0x8000;
 const PALETTE_SIZE : usize = 0x800;
 const OAM_SIZE : usize = 0x800;
 
+/// What the games find where a Rumble Pak is in the GBA slot: only the bit of the motor
+/// is 0. They compare two places that both have this (0x020ce98c).
+const RUMBLE_PAK : u16 = 0xFFFD;
+
 /// Memory as the ARM9 sees it. Source: GBATEK, "DS Memory Maps".
 ///
 /// Access to anything else panics; when the access comes from generated code
@@ -140,7 +144,7 @@ impl Memory {
         match addr >> 24 {
             4 => self.write_io(addr, 1, value as u32),
             5..=7 => {}  // display memory ignores single bytes
-            8..=10 => {} // nothing in the GBA slot
+            8..=10 => {} // the ARM7 moves the motor
             _ => *self.at(addr) = [value],
         }
     }
@@ -192,15 +196,14 @@ impl Memory {
         self.vram.write(area, offset, value);
     }
 
-    /// The halfword at `addr` in the empty GBA slot: the ROM area shows the
-    /// lower address bits, the RAM area only ones. The CPU that does not own
-    /// the slot sees zeros. Source: GBATEK, "DS Memory Control - Cartridges
-    /// and Main RAM".
+    /// The halfword at `addr` in the GBA slot, where only a Rumble Pak is: the RAM
+    /// area shows only ones. The CPU that does not own the slot sees zeros. Source:
+    /// GBATEK, "DS Memory Control - Cartridges and Main RAM".
     fn gba_slot(&self, addr : u32) -> u16 {
         match addr >> 24 {
             _ if self.io.gba_slot_is_arm7() => 0,
             10 => 0xFFFF,
-            _ => (addr / 2) as u16,
+            _ => RUMBLE_PAK,
         }
     }
 
@@ -277,13 +280,13 @@ mod tests {
         assert_eq!(mem.read32(0x027E_0000), 5);
     }
 
-    /// The empty GBA slot shows address bits, or zeros if the ARM7 owns it.
+    /// The GBA slot always shows the same, or zeros if the ARM7 owns it.
     #[test]
-    fn empty_gba_slot() {
+    fn gba_slot() {
         let mut mem = Memory::default();
         mem.write16(0x0800_00B2, 7);
-        assert_eq!((mem.read16(0x0800_00B2), mem.read32(0x0800_00B0)), (0x59, 0x0059_0058));
-        assert_eq!((mem.read8(0x0800_0203), mem.read8(0x0A00_0000)), (1, 0xFF));
+        assert_eq!((mem.read16(0x0800_00B2), mem.read32(0x0800_00B0)), (0xFFFD, 0xFFFD_FFFD));
+        assert_eq!((mem.read8(0x0800_0203), mem.read8(0x0A00_0000)), (0xFF, 0xFF));
         mem.write16(0x0400_0204, 0x80);
         assert_eq!(mem.read32(0x0800_00B0), 0);
     }

@@ -446,6 +446,7 @@ impl Page {
                 ui.horizontal(|ui| {
                     ui.label(say!("Ses", "Volume" | "Lautstärke"));
                     ui.add(Slider::new(&mut settings.volume, 0..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
+                    ui.checkbox(&mut settings.rumble, say!("Gamepad titreşsin", "Gamepad rumble" | "Gamepad vibriert"));
                     // It is only in one of the games
                     if part == Part::Settings || self.title == Title::HotelDusk {
                         ui.checkbox(&mut settings.lobby, say!("Hotel Dusk'ta lobi müziği", "Lobby music in Hotel Dusk" | "Lobby-Musik in Hotel Dusk"));
@@ -721,6 +722,8 @@ mod tests {
         player.click("Smooth text", 0);
         player.click("Show text immediately", 0);
         assert!(std::mem::take(&mut player.settings.instant));
+        player.click("Gamepad rumble", 0);
+        assert!(std::mem::take(&mut player.settings.rumble));
         player.click("Lobby music in Hotel Dusk", 0);
         assert!(!std::mem::replace(&mut player.settings.lobby, true));
         player.click("Full screen (F11 or Alt+Enter)", 0);

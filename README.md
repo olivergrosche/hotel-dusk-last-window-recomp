@@ -19,6 +19,7 @@ Cing.
 - Sharper characters and drawings, and 3D scenes at the full resolution of the window
 - **Fast forward**, up to three times the usual speed
 - **Instant text** instead of letter by letter, if you want
+- **Rumble** for gamepads, where the games used the Rumble Pak of the DS. It is off at first
 - **Lobby music** in Hotel Dusk can be turned off. The game plays the same piece while you
   walk through most of the hotel, so it is silent there, too
 - **Past dialogue**: read again what was said

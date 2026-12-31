@@ -125,6 +125,12 @@ extern "system" fn Java_hoteldusk_Game_back(_ : *mut c_void, _ : *mut c_void) {
     window::back();
 }
 
+/// Waits until the gamepad shall rumble, and says how strong, from 1 to 255.
+#[unsafe(no_mangle)]
+extern "system" fn Java_hoteldusk_Game_kick(_ : *mut c_void, _ : *mut c_void) -> i32 {
+    (source::wait_for_kick() * 255.0).clamp(1.0, 255.0) as i32
+}
+
 /// Waits until the first page needs something from Java.
 #[unsafe(no_mangle)]
 extern "system" fn Java_hoteldusk_Start_wish(_ : *mut c_void, _ : *mut c_void) -> i32 {
