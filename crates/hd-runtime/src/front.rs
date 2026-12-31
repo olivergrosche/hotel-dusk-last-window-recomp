@@ -421,9 +421,9 @@ impl Front {
                         self.sheet = None;
                     }
                 };
-                button(say!("Kaydı içeri al", "Import a saved game" | "Spielstand einlesen"), Wish::Import(title));
+                button(say!("Kaydı içeri al", "Import a saved game" | "Spielstand importieren"), Wish::Import(title));
                 if self.has_save[n] {
-                    button(say!("Kaydı dışarı ver", "Export the saved game" | "Spielstand ausgeben"), Wish::Export(title));
+                    button(say!("Kaydı dışarı ver", "Export the saved game" | "Spielstand exportieren"), Wish::Export(title));
                 }
                 button(say!("Yama ekle (.bps, .ips)", "Add a patch (.bps, .ips)" | "Patch hinzufügen (.bps, .ips)"), Wish::Patch(title));
                 button(say!("Başka ROM seç", "Choose another ROM" | "Andere ROM wählen"), Wish::Rom);
@@ -442,11 +442,11 @@ fn show_help(ui : &mut Ui) {
     ui.heading(entry(6));
     let lines = [
         say!("Her oyun için kendi oyununun ROM'u gerekiyor: Avrupa sürümü, .nds ya da .zip (Hotel Dusk: AWIP, Last Window: YLUP).",
-            "Each game needs the ROM of your own copy: the European version, .nds or .zip (Hotel Dusk: AWIP, Last Window: YLUP)." | "Jedes Spiel braucht die ROM deines eigenen Spiels: die europäische Fassung, .nds oder .zip (Hotel Dusk: AWIP, Last Window: YLUP)."),
+            "For each game you need the ROM of your own European copy, as an .nds or .zip file. The game codes are AWIP for Hotel Dusk and YLUP for Last Window." | "Für jedes Spiel brauchst du die ROM deiner eigenen europäischen Fassung, als .nds- oder .zip-Datei. Die Kürzel sind AWIP für Hotel Dusk und YLUP für Last Window."),
         say!("Oyun kalemle oynanır: sağ sayfada fareyle ya da parmakla. Oyunda menüyü F1, telefonda Menü düğmesi, gamepad'de Start ve Select birlikte açar.",
-            "The games are played with the pen: on the right page, with the mouse or a finger. In the game F1 opens the menu, on a phone the button Menu, with a gamepad Start and Select together." | "Gespielt wird mit dem Stift: auf der rechten Seite, mit Maus oder Finger. Im Spiel öffnet F1 das Menü, auf dem Tablet der Knopf „Menü“, am Gamepad Start und Select zusammen."),
-        say!("Bulmacada takılırsan menüde \"Bulmacayı atla\" var.", "If you are stuck in a puzzle, the menu has \"Skip this puzzle\"." | "Kommst du bei einem Rätsel nicht weiter, gibt es im Menü „Dieses Rätsel überspringen“."),
-        say!("Resmi olmayan bir hayran projesi. ygtefemir'in Hotel Dusk Recompiled projesine dayanır. Sürüm {}", "An unofficial fan project, based on Hotel Dusk Recompiled by ygtefemir. Version {}" | "Ein inoffizielles Fanprojekt auf Grundlage von Hotel Dusk Recompiled von ygtefemir. Version {}", env!("CARGO_PKG_VERSION")),
+            "You play on the right page, with the mouse or your finger. To open the menu in a game, press F1, touch \"Menu\" on a phone or tablet, or press Start and Select together on a gamepad." | "Du spielst mit der Maus oder dem Finger auf der rechten Seite. Das Menü im Spiel öffnest du mit F1, auf Handy und Tablet mit dem Knopf „Menü“ und am Gamepad mit Start und Select zusammen."),
+        say!("Bulmacada takılırsan menüde \"Bulmacayı atla\" var.", "If you get stuck on a puzzle, you can skip it from the menu." | "Wenn du bei einem Rätsel nicht weiterkommst, kannst du es im Menü überspringen."),
+        say!("Resmi olmayan bir hayran projesi. ygtefemir'in Hotel Dusk Recompiled projesine dayanır. Sürüm {}", "An unofficial fan project, based on Hotel Dusk Recompiled by ygtefemir. Version {}" | "Dies ist ein inoffizielles Fanprojekt. Es baut auf Hotel Dusk Recompiled von ygtefemir auf. Version {}", env!("CARGO_PKG_VERSION")),
     ];
     for line in lines {
         ui.add_space(6.0);

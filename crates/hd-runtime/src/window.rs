@@ -271,7 +271,7 @@ pub fn run(
     events.run_app(&mut book).map_err(|e| e.to_string())?;
     book.result?;
     if let Some(game) = book.game.filter(|_| book.ended) {
-        return game.join().unwrap_or_else(|_| Err(say!("oyun durdu", "the game stopped" | "das Spiel ist stehen geblieben")));
+        return game.join().unwrap_or_else(|_| Err(say!("oyun durdu", "the game has crashed" | "das Spiel ist abgestürzt")));
     }
     std::process::exit(0) // the game never ends by itself
 }

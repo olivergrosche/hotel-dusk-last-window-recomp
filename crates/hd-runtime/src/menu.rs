@@ -397,17 +397,17 @@ impl Page {
                 ui.weak(match self.device {
                     Device::Keyboard => say!(
                         "Sol fare düğmesi kalem, sağ fare düğmesi ikinci parmak. W, A, S, D de yürütür, başka bir iş vermediysen.",
-                        "The left mouse button is the pen, the right one a second finger. W, A, S and D also walk, unless you use them for something else." | "Die linke Maustaste ist der Stift, die rechte ein zweiter Finger. Mit W, A, S und D läufst du auch, solange du sie nicht anders belegst."
+                        "The left mouse button is the pen, the right one a second finger. You can also walk with W, A, S and D, unless you give those keys another action." | "Die linke Maustaste ist der Stift, die rechte ein zweiter Finger. Laufen kannst du auch mit W, A, S und D, solange du die Tasten nicht anders belegst."
                     ),
                     Device::Gamepad => say!(
                         "Sol çubuk yön tuşlarıyla aynı işi yapar, sağ çubuk kalemi gezdirir. Start ve Select birlikte bu menüyü açar, A tıklar.",
-                        "The left stick does the same as the D-pad, the right one moves the pen. Start and Select together open this menu, A clicks." | "Der linke Stick macht dasselbe wie das Steuerkreuz, der rechte bewegt den Stift. Start und Select zusammen öffnen dieses Menü, A klickt."
+                        "The left stick works like the D-pad, the right stick moves the pen. In a game, press Start and Select together to open the menu, and A to select something there." | "Mit dem linken Stick läufst du wie mit dem Steuerkreuz, mit dem rechten bewegst du den Stift. Start und Select zusammen öffnen im Spiel das Menü. Dort wählst du mit A aus."
                     ),
                 });
                 // Nobody finds this out alone
-                ui.weak(if HAS_BUTTONS { say!("İki şeyi birlikte itmek için iki parmak kullan.", "To push two things together use two fingers." | "Um zwei Dinge zusammen zu schieben, nimm zwei Finger.") } else { say!(
+                ui.weak(if HAS_BUTTONS { say!("İki şeyi birlikte itmek için iki parmak kullan.", "To move two things at the same time, use two fingers." | "Wenn du zwei Dinge gleichzeitig verschieben musst, nimm zwei Finger.") } else { say!(
                     "İki şeyi birlikte itmek için: birinin üstünde ikinci parmağı basılı tut, öbürüne kalemle bas ve kalemi it.",
-                    "To push two things together: hold the second finger on one, press the pen on the other and move the pen." | "Um zwei Dinge zusammen zu schieben: Halte den zweiten Finger auf das eine, drücke mit dem Stift auf das andere und bewege den Stift."
+                    "To move two things at the same time, hold one with the second finger and drag the other with the pen." | "Wenn du zwei Dinge gleichzeitig verschieben musst, halte das eine mit dem zweiten Finger fest und ziehe das andere mit dem Stift."
                 ) });
             }
             if part == Part::All {
@@ -421,12 +421,12 @@ impl Page {
                     ui.set_max_width(SETTINGS_WIDTH.min(ui.available_width()));
                 }
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings" | "Figuren und Zeichnungen schärfen"));
+                    ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen characters and drawings" | "Figuren und Zeichnungen schärfen"));
                     ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text" | "Schrift glätten"));
                 });
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures" | "3D-Texturen glätten"));
-                    ui.checkbox(&mut settings.instant, say!("Yazılar hemen görünsün", "Show texts at once" | "Text sofort anzeigen"));
+                    ui.checkbox(&mut settings.instant, say!("Yazılar hemen görünsün", "Show text immediately" | "Text sofort anzeigen"));
                 });
                 if !HAS_BUTTONS {
                     ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)" | "Vollbild (F11 oder Alt+Enter)"));
@@ -434,13 +434,13 @@ impl Page {
                 ui.horizontal(|ui| {
                     ui.label(say!("Sayfaların arası", "Gap between the pages" | "Abstand der Seiten"));
                     ui.add(Slider::new(&mut settings.gap, 0..=controls::HINGE));
-                    ui.weak(say!("64: iki sayfaya yayılan resimler hizalanır", "64: pictures across both pages line up" | "64: Bilder über beide Seiten passen zusammen"));
+                    ui.weak(say!("64: iki sayfaya yayılan resimler hizalanır", "At 64, pictures across both pages line up" | "Bei 64 passen doppelseitige Bilder zusammen"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(say!("Sayfaların boyu", "Size of the pages" | "Größe der Seiten"));
                     ui.add(Slider::new(&mut settings.size, controls::SMALLEST..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
                     if HAS_BUTTONS {
-                        ui.checkbox(&mut settings.covers, say!("Düğmeler sayfaların üstünde olabilir", "Buttons may cover the pages" | "Knöpfe dürfen auf den Seiten liegen"));
+                        ui.checkbox(&mut settings.covers, say!("Düğmeler sayfaların üstünde olabilir", "Buttons may cover the pages" | "Knöpfe dürfen die Seiten verdecken"));
                     }
                 });
                 ui.horizontal(|ui| {
@@ -467,7 +467,7 @@ impl Page {
                 // Otherwise it looks as if nothing had happened
                 ui.colored_label(ui.visuals().warn_fg_color, say!(
                     "{name} için oyunu kaydet, kapat ve yeniden aç. O zamana kadar dil aynı kalır.",
-                    "For {name}, save your game, quit and start it again. Until then the language stays the same." | "Für {name}: Spielstand speichern, beenden und neu starten. Bis dahin bleibt die Sprache gleich."
+                    "The new language ({name}) is used once you restart the game. Save your game first." | "Die neue Sprache ({name}) gilt erst, wenn du das Spiel neu startest. Speichere vorher deinen Spielstand."
                 ));
             }
             if let Some(error) = &self.error {
@@ -479,7 +479,7 @@ impl Page {
             }
             ui.horizontal(|ui| {
                 self.shows_log = part == Part::All && ui.button(say!("Konuşma geçmişi", "Past dialogue" | "Dialogverlauf")).clicked();
-                if ui.button(say!("Varsayılana dön", "Back to the defaults" | "Zurücksetzen")).clicked() {
+                if ui.button(say!("Varsayılana dön", "Reset to defaults" | "Zurücksetzen")).clicked() {
                     settings.reset();
                     self.waiting = None;
                 }
@@ -514,7 +514,7 @@ impl Page {
             ui.separator();
             let log = self.log.lock().unwrap();
             if log.is_empty() {
-                ui.weak(say!("Henüz kimse konuşmadı.", "Nobody has said anything yet." | "Bisher hat niemand etwas gesagt."));
+                ui.weak(say!("Henüz kimse konuşmadı.", "What people say will be listed here." | "Hier steht später, was gesagt wurde."));
             }
             // The rest is for the heading and the button
             let list = ScrollArea::vertical().max_height(room.y * 0.9 - 130.0).auto_shrink([false, true]).stick_to_bottom(true);
@@ -542,7 +542,7 @@ impl Page {
                 self.asks = ui.button(say!("Bulmacayı atla", "Skip this puzzle" | "Dieses Rätsel überspringen")).clicked();
                 return false;
             }
-            ui.label(say!("Bulmaca çözülmüş sayılacak. Atlansın mı?", "The puzzle will count as solved. Skip it?" | "Das Rätsel gilt dann als gelöst. Überspringen?"));
+            ui.label(say!("Bulmaca çözülmüş sayılacak. Atlansın mı?", "The puzzle will count as solved. Do you really want to skip it?" | "Das Rätsel gilt dann als gelöst. Wirklich überspringen?"));
             let skips = ui.button(say!("Evet, atla", "Yes, skip it" | "Ja, überspringen")).clicked();
             self.asks = !ui.button(say!("Hayır", "No" | "Nein")).clicked();
             self.skip.pressed.store(skips, Relaxed);
@@ -554,7 +554,7 @@ impl Page {
     fn row(&mut self, ui : &mut Ui, action : usize, settings : &Settings) {
         ui.label(controls::name(action));
         if self.waiting == Some(action) {
-            ui.label(RichText::new(say!("bir tuşa bas…", "press a key…" | "Taste drücken …")).color(ui.visuals().warn_fg_color));
+            ui.label(RichText::new(say!("bir tuşa bas…", "press a key…" | "Drück eine Taste …")).color(ui.visuals().warn_fg_color));
             if ui.button(say!("vazgeç", "cancel" | "abbrechen")).clicked() {
                 self.waiting = None;
             }
@@ -686,7 +686,7 @@ mod tests {
             player.look(vec![]).iter().any(|(found, _)| found == text)
         };
         player.click("Past dialogue", 1);
-        assert!(has(&mut player, "Nobody has said anything yet.") && !has(&mut player, "Controls"));
+        assert!(has(&mut player, "What people say will be listed here.") && !has(&mut player, "Controls"));
         let saying = |speaker, text : &str| hd_runtime::dialogue::Saying { speaker, thought : false, text : text.into() };
         player.page.log.lock().unwrap().extend([saying(None, "December, 1979"), saying(Some("Louis"), "Hey, man.")]);
         assert!(["December, 1979", "Louis", "Hey, man."].iter().all(|text| has(&mut player, text)));
@@ -703,7 +703,7 @@ mod tests {
         let mut says = |choice : &str, n : usize| {
             player.click(choice, n);
             let texts = player.look(vec![]);
-            ["For Italiano, save your game", "Changes after"].map(|start| texts.iter().any(|(text, _)| text.starts_with(start)))
+            ["The new language (Italiano)", "Changes after"].map(|start| texts.iter().any(|(text, _)| text.starts_with(start)))
         };
         assert_eq!([says("Italiano", 0), says("Deutsch", 1)], [[true, false], [false, true]]);
     }
@@ -713,16 +713,16 @@ mod tests {
     fn other_buttons() {
         let mut player = Player::default();
         player.click("Smooth 3D textures", 0);
-        player.click("Sharpen people and drawings", 0);
+        player.click("Sharpen characters and drawings", 0);
         player.click("Smooth text", 0);
-        player.click("Show texts at once", 0);
+        player.click("Show text immediately", 0);
         assert!(std::mem::take(&mut player.settings.instant));
         player.click("Full screen (F11 or Alt+Enter)", 0);
         assert!(player.settings.soft && !player.settings.sharp && player.settings.text && player.settings.full);
         player.click("change", 0);
         player.click("cancel", 0);
         assert_eq!(player.page.waiting, None);
-        player.click("Back to the defaults", 0);
+        player.click("Reset to defaults", 0);
         assert!(player.settings.full && !player.settings.soft && player.settings.sharp && !player.settings.text && !player.closed);
         assert_eq!(player.settings.menu, Language::English);
         player.click("Türkçe", 0);

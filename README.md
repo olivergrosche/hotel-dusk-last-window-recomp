@@ -6,9 +6,9 @@ It is a static recompilation: the ARM9 code of a game is translated to C and
 compiled for your device, and a runtime written in Rust does what the console did.
 
 This is a fork of [Hotel Dusk: Room 215 Recompiled](https://github.com/ygtefemir/hotel_dusk-recomp)
-by ygtefemir, who made the recompiler and the runtime. Here Last Window, German menus
-and one program for both games were added. If you only want to play Hotel Dusk, have a
-look at the original, too.
+by ygtefemir, who made the recompiler and the runtime. This fork adds Last Window,
+German menus and one program for both games. If you only want to play Hotel Dusk, have
+a look at the original, too.
 
 **There are no game files here.** You need the ROM of your own copy, and the game is
 translated on your own PC or phone. This project is not connected with Nintendo or
@@ -16,12 +16,12 @@ Cing.
 
 ## What it adds
 
-- Sharper people and drawings, and 3D scenes in the size of the window
+- Sharper characters and drawings, and 3D scenes at the full resolution of the window
 - **Fast forward**, up to three times the usual speed
-- **Texts at once** instead of letter by letter, if you want
-- **Past dialogue**: read again what people said
+- **Instant text** instead of letter by letter, if you want
+- **Past dialogue**: read again what was said
 - A button that **skips a puzzle** if you are stuck
-- **Copies of your saved games**, made before the game saves over the old one
+- **Copies of your saved games**, made before the game overwrites the old one
 - **Patches**: put a translation into a folder, your ROM file stays as it is
 - Keyboard, mouse and gamepad, with keys you can change, and full screen
 - A version for Android phones and tablets
@@ -47,12 +47,12 @@ game takes a few seconds longer. The start page also has the settings, the contr
 and your saved games. The F1 menu in a game has a button that leads back to it.
 
 **Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
-your ROMs. Play with your fingers on the right page; the buttons are next to the
+your ROMs. Play with your finger on the right page. The buttons are next to the
 pages, and "Fast" stays on until you touch it again. The saved games are inside the
 app and are deleted with it, so export yours before you uninstall it.
 
-The two screens are the pages of a book, as on the console: the pen works on the right
-page.
+You hold the console like a book, so the two screens are its two pages. The pen works on
+the right page.
 
 | | Keyboard and mouse | Gamepad (Xbox names) |
 | --- | --- | --- |
@@ -98,19 +98,19 @@ stops, please open an issue with `data/error.log` and say where you were.
 
 ## What is different from the console
 
-- The 3D scenes are drawn by the graphics card in the size of the window.
-- The drawings of the people and other 2D pictures are redrawn for large screens
+- The graphics card draws the 3D scenes at the full resolution of the window.
+- The drawings of the characters and other 2D pictures are redrawn for large screens
   by a small neural network from
   [Anime4K](https://github.com/bloc97/Anime4K). A graphics card that is too slow
   for it gets a simpler method by itself, and the better one again when it is no
   longer busy.
-- The F1 menu has a switch for that ("Sharpen people and drawings"), and two more
+- The F1 menu has a switch for that ("Sharpen characters and drawings"), and two more
   that are off at first: smooth text, and smooth textures in the 3D scenes.
 - The two pages are next to each other. The menu can move them apart, up to the width
   of the hinge of the console: then the pictures that cover both pages line up. It can
   also make them smaller or, on Android, larger, with the buttons on them.
-- The camera stands still where it shook a little on the console, and people leave
-  no trail when they walk.
+- The camera no longer shakes slightly in places where it did on the console, and
+  characters leave no trail when they walk.
 - The text, the puzzles and the usual speed are the same.
 
 ## Building it
@@ -152,5 +152,6 @@ was copied from them.
 
 The code is under the [MIT license](LICENSE). The picture of the start page is
 drawn for this project and shows nothing from the games; its fonts, Squada One and
-Alegreya Sans, are under the [SIL Open Font License](crates/hd-runtime/src/front/OFL.txt). The game, its music and its
-pictures, also those in the screenshots, belong to their owners.
+Alegreya Sans, are under the [SIL Open Font License](crates/hd-runtime/src/front/OFL.txt).
+
+The games, their music and their pictures belong to their owners.

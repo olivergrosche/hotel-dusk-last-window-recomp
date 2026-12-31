@@ -1,26 +1,28 @@
 Hotel Dusk: Room 215 und Last Window für den PC (inoffiziell)
 
-Die Spiele sind nicht dabei. Du brauchst die ROM deines eigenen Spiels, von einem
-oder beiden, in der europäischen Fassung als .nds oder .zip:
+Die Spiele sind nicht dabei. Du brauchst die ROM deiner eigenen europäischen Fassung
+als .nds- oder .zip-Datei. Eines der beiden Spiele genügt:
   Hotel Dusk: Room 215                          Kürzel AWIP
   Last Window: Das Geheimnis von Cape West      Kürzel YLUP
 
 START
-1. Entpacke die Zip-Datei in einen Ordner. In der Zip-Datei läuft das Programm nicht.
+1. Entpacke die Zip-Datei in einen Ordner. Direkt aus der Zip-Datei startet das
+   Programm nicht.
 2. Starte HotelDuskLastWindow.exe und füge auf dem Startbildschirm deine ROM hinzu.
    Beim ersten Mal wird das Spiel auf deinem PC übersetzt, das dauert ein paar
    Sekunden.
 Auf dem Startbildschirm findest du auch Einstellungen, Steuerung und Spielstände.
-Aus dem Spiel kommst du über das Menü (F1) dorthin zurück; speichere vorher.
+Aus dem Spiel kommst du über das Menü (F1) dorthin zurück. Speichere vorher.
 
 STEUERUNG
-Gespielt wird mit dem Stift: linke Maustaste. Pfeiltasten oder WASD laufen.
-Zwei Dinge zugleich: rechte Maustaste halten, dann mit der linken das andere greifen.
+Die linke Maustaste ist der Stift. Mit den Pfeiltasten oder WASD läufst du.
+Zwei Dinge gleichzeitig verschieben: Halte das eine mit der rechten Maustaste fest und
+ziehe dann das andere mit der linken.
 Zuklappen: Leertaste kurz halten. Pusten: M halten. Vorspulen: Tab halten.
 Dialogverlauf: H. Menü: F1. Vollbild: F11. Alle Tasten lassen sich im Menü ändern.
-Wenn du nicht weiterkommst: Bei offenem Rätsel gibt es im Menü „Dieses Rätsel
-überspringen“.
+Wenn du bei einem Rätsel nicht weiterkommst, kannst du es im Menü überspringen.
 
 DATEIEN
-Spielstände und Einstellungen liegen im Ordner data. Behalte ihn beim Update.
-data\cache enthält den übersetzten Code der Spiele: nicht weitergeben.
+Spielstände und Einstellungen liegen im Ordner data. Behalte ihn, wenn du eine neue
+Version installierst.
+Im Ordner data\cache liegt der übersetzte Code der Spiele. Gib ihn nicht weiter.

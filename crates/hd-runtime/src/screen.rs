@@ -375,7 +375,7 @@ impl Screen {
                 surface.configure(&self.device, &self.config);
                 return Ok(());
             }
-            Lost | Validation => return Err(hd_runtime::say!("ekran kartıyla bağlantı koptu", "the graphics card is gone" | "die Grafikkarte ist weg")),
+            Lost | Validation => return Err(hd_runtime::say!("ekran kartıyla bağlantı koptu", "the connection to the graphics card was lost" | "die Verbindung zur Grafikkarte ist abgebrochen")),
         };
         let view = target.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());

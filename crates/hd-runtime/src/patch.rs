@@ -55,7 +55,7 @@ fn bps(rom : &[u8], patch : &[u8]) -> Result<Vec<u8>, String> {
     if crc32fast::hash(rom) != sum(0) {
         return Err(say!(
             "başka bir ROM için yapılmış (ya da ROM'da bu değişiklik zaten var)",
-            "it was made for another ROM (or the ROM already has these changes)" | "er ist für eine andere ROM gemacht (oder schon in der ROM enthalten)"
+            "it is for a different ROM, or your ROM already includes it" | "er gehört zu einer anderen ROM oder ist in deiner ROM schon enthalten"
         ));
     }
     let result = steps(rom, &content[4..]).ok_or_else(damaged)?;
@@ -200,7 +200,7 @@ mod tests {
         let patch = file(source, target, &steps);
         assert_eq!(apply(source.to_vec(), &patch).unwrap(), target);
         // Another ROM, a changed patch, and one that is cut off
-        assert!(apply(target.to_vec(), &patch).unwrap_err().contains("another ROM"));
+        assert!(apply(target.to_vec(), &patch).unwrap_err().contains("a different ROM"));
         let mut changed = patch.clone();
         changed[12] ^= 1;
         assert!(apply(source.to_vec(), &changed).unwrap_err().contains("damaged"));

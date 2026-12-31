@@ -58,10 +58,10 @@ fn known(rom : &[u8]) -> Result<Title, String> {
     match TITLES.into_iter().find(|title| title.code()[..3] == code[..3]) {
         Some(title) => Err(say!(
             "bu ROM {} oyununun başka bir bölge sürümü, Avrupa sürümü ({}) gerekiyor",
-            "this ROM is {} for another region, the European version ({}) is needed" | "diese ROM ist {} für eine andere Region, nötig ist die europäische Fassung ({})",
+            "this is {} for another region, you need the European version ({})" | "das ist {} für eine andere Region, du brauchst die europäische Fassung ({})",
             title.full_name(), String::from_utf8_lossy(&title.code())
         )),
-        None => Err(say!("bu dosya Hotel Dusk ya da Last Window ROM'u değil", "this file is not a ROM of Hotel Dusk or Last Window" | "diese Datei ist keine ROM von Hotel Dusk oder Last Window")),
+        None => Err(say!("bu dosya Hotel Dusk ya da Last Window ROM'u değil", "this is not a ROM of Hotel Dusk or Last Window" | "diese Datei ist keine ROM von Hotel Dusk oder Last Window")),
     }
 }
 
@@ -113,7 +113,7 @@ pub fn library(Code { title, modules, entry } : Code, dir : &Path, progress : im
 /// The file of the program itself.
 #[cfg(not(target_os = "android"))]
 fn program() -> Result<PathBuf, String> {
-    std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}" | "das Programm weiß nicht, wo es liegt: {e}"))
+    std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the folder of the program was not found: {e}" | "der Programmordner wurde nicht gefunden: {e}"))
 }
 
 /// The folder where Android puts the libraries of the app. Only there an app may
@@ -121,7 +121,7 @@ fn program() -> Result<PathBuf, String> {
 /// targeting API 29+", "Removed execute permission for app home directory".
 #[cfg(target_os = "android")]
 fn program() -> Result<PathBuf, String> {
-    let folder = std::env::var_os("HD_LIBRARIES").ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app is not known" | "der Ordner der App ist nicht bekannt"))?;
+    let folder = std::env::var_os("HD_LIBRARIES").ok_or_else(|| say!("uygulamanın klasörü bilinmiyor", "the folder of the app was not found" | "der Ordner der App wurde nicht gefunden"))?;
     Ok(Path::new(&folder).join("libhoteldusk.so"))
 }
 
@@ -161,7 +161,7 @@ fn compile(work : &Path, program : &Path, name : &str) -> Result<PathBuf, String
         const CREATE_NO_WINDOW : u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = command.output().map_err(|e| say!("derleyici çalıştırılamadı: {e}", "the compiler does not run: {e}" | "der Compiler startet nicht: {e}"))?;
+    let output = command.output().map_err(|e| say!("derleyici çalıştırılamadı: {e}", "the compiler could not be started: {e}" | "der Compiler ließ sich nicht starten: {e}"))?;
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
         let text = text.lines().take(9).collect::<Vec<_>>().join("\n");
@@ -211,7 +211,7 @@ fn unpack(data : impl Read + Seek, most : u64) -> Result<Vec<u8>, String> {
         file.take(most).read_to_end(&mut rom).map_err(|e| e.to_string())?;
         return Ok(rom);
     }
-    Err(say!("içinde .nds dosyası yok", "there is no .nds file in it" | "darin ist keine .nds-Datei"))
+    Err(say!("içinde .nds dosyası yok", "the zip file contains no .nds file" | "die Zip-Datei enthält keine .nds-Datei"))
 }
 
 pub fn read(path : &Path) -> Result<Vec<u8>, String> {

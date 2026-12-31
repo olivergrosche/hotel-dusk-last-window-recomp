@@ -16,7 +16,7 @@ use winit::window::Window;
 pub fn folder() -> Result<PathBuf, String> {
     let folder = match std::env::var_os("RECOMPLAUNCHER_DATA") {
         Some(folder) => PathBuf::from(folder),
-        None => std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the program does not know where it is: {e}" | "das Programm weiß nicht, wo es liegt: {e}"))?.with_file_name("data"),
+        None => std::env::current_exe().map_err(|e| say!("programın yeri bilinmiyor: {e}", "the folder of the program was not found: {e}" | "der Programmordner wurde nicht gefunden: {e}"))?.with_file_name("data"),
     };
     fs::create_dir_all(&folder).map_err(|e| say!("{} oluşturulamadı: {e}", "{} could not be made: {e}" | "{} ließ sich nicht anlegen: {e}", folder.display()))?;
     Ok(folder)
@@ -79,7 +79,7 @@ pub fn fulfil(wish : Wish, window : &Window) -> Option<String> {
     let saves = |dialog : FileDialog| dialog.add_filter(say!("Kayıt", "Saved game" | "Spielstand"), &["sav"]);
     let result = match wish {
         Wish::Rom => {
-            let title = say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)" | "Wähle deine ROM von Hotel Dusk oder Last Window (europäische Fassung)");
+            let title = say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)" | "Wähle deine ROM von Hotel Dusk oder Last Window aus (europäische Fassung)");
             let path = dialog.set_title(title).add_filter("Nintendo DS ROM", &prepare::ROMS).pick_file()?;
             prepare::read_rom(&path).and_then(|rom| prepare::code(&rom)).and_then(|_| prepare::title(&path)).map(|title| {
                 remember(&path, title);
@@ -88,12 +88,12 @@ pub fn fulfil(wish : Wish, window : &Window) -> Option<String> {
         }
         Wish::Import(title) => {
             let from = saves(dialog).pick_file()?;
-            import(&from, &save(title)?).map(|_| say!("Kayıt içeri alındı.", "The saved game was imported." | "Der Spielstand wurde eingelesen."))
+            import(&from, &save(title)?).map(|_| say!("Kayıt içeri alındı.", "The saved game was imported." | "Der Spielstand wurde importiert."))
         }
         Wish::Export(title) => {
             let from = save(title)?;
             let to = saves(dialog).set_file_name(from.file_name()?.to_string_lossy()).save_file()?;
-            copy(&from, &to).map(|_| say!("Kayıt dışarı verildi.", "The saved game was exported." | "Der Spielstand wurde ausgegeben."))
+            copy(&from, &to).map(|_| say!("Kayıt dışarı verildi.", "The saved game was exported." | "Der Spielstand wurde exportiert."))
         }
         Wish::Patch(title) => {
             let from = dialog.add_filter("BPS, IPS", &["bps", "ips"]).pick_file()?;
@@ -143,8 +143,8 @@ pub fn choose_rom(wanted : Option<Title>) -> Result<Option<PathBuf>, String> {
         Some(path) => path,
         None => {
             let title = match wanted {
-                Some(title) => say!("{} ROM'unu seç (Avrupa sürümü)", "Choose your {} ROM (European version)" | "Wähle deine ROM von {} (europäische Fassung)", title.full_name()),
-                None => say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)" | "Wähle deine ROM von Hotel Dusk oder Last Window (europäische Fassung)"),
+                Some(title) => say!("{} ROM'unu seç (Avrupa sürümü)", "Choose your {} ROM (European version)" | "Wähle deine ROM von {} aus (europäische Fassung)", title.full_name()),
+                None => say!("Hotel Dusk ya da Last Window ROM'unu seç (Avrupa sürümü)", "Choose your ROM of Hotel Dusk or Last Window (European version)" | "Wähle deine ROM von Hotel Dusk oder Last Window aus (europäische Fassung)"),
             };
             let Some(path) = FileDialog::new().set_title(title).add_filter("Nintendo DS ROM", &prepare::ROMS).pick_file() else {
                 return Ok(None);
@@ -177,7 +177,7 @@ pub fn show(message : &str) {
     if std::env::var_os("RECOMPLAUNCHER_DATA").is_some() {
         return;
     }
-    let hint = say!("Bu mesaj data klasöründeki error.log dosyasında da var.", "You also find this message in the file error.log in the folder data." | "Diese Meldung steht auch in der Datei error.log im Ordner data.");
+    let hint = say!("Bu mesaj data klasöründeki error.log dosyasında da var.", "This message is also saved in the file error.log in the data folder." | "Diese Meldung steht auch in der Datei error.log im Ordner data.");
     let hint = if kept { format!("\n\n{hint}") } else { String::new() };
     MessageDialog::new().set_level(MessageLevel::Error).set_title("Hotel Dusk / Last Window").set_description(format!("{message}{hint}")).show();
 }

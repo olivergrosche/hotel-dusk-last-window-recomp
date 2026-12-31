@@ -1,16 +1,16 @@
 Hotel Dusk: Room 215 and Last Window for the PC (unofficial)
 
-The games are not in this package. To play you need the ROM of your own copy of
-one or both, the European versions, as an .nds or .zip file:
+The games are not in this package. You need the ROM of your own European
+copy as an .nds or .zip file. One of the two games is enough:
   Hotel Dusk: Room 215                   game code AWIP
   Last Window: The Secret of Cape West   game code YLUP
 
 START
-1. Unpack the zip into a folder. The program does not run inside of the zip.
+1. Unpack the zip into a folder. It does not start from inside the zip.
 2. Open HotelDuskLastWindow.exe and add your ROM on the start page. The first time,
    the code of the game is translated on your PC, which takes a few seconds.
 The start page also has the settings, the controls and your saved games. The F1 menu
-in a game leads back to it; save your game before.
+in a game takes you back to it. Save your game first.
 
 CONTROLS (the F1 menu changes them)
                    KEYBOARD AND MOUSE  GAMEPAD (Xbox)
@@ -27,14 +27,14 @@ Past dialogue      H                   choose one, or use the menu
 Menu               F1                  Start and Select together
 Full screen        F11 / Alt+Enter     in the menu
 
-The games are played with the pen. The D-pad walks.
+You play with the pen. The D-pad makes you walk.
 
 PUZZLES THAT NEED MORE THAN THE PEN
 Two things at once: point at one and hold the right mouse button. Keep holding it,
 point at the other and hold the left button too. Then move the mouse.
 Closing the console: hold Space for a moment.
 Blowing: hold M. The game does not listen to the microphone of the PC.
-Stuck: while a puzzle is open, the F1 menu has the button "Skip this puzzle".
+If you get stuck on a puzzle, you can skip it from the F1 menu.
 
 PATCHES
 Put translations and other patches (.bps or .ips) into data\patches for Hotel Dusk

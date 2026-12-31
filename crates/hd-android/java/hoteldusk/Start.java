@@ -127,7 +127,7 @@ public class Start extends Game {
             startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), wish);
         } catch (android.content.ActivityNotFoundException e) {
             // Some televisions have no page for files
-            tell(say("Bu cihazda dosya seçici yok.", "This device has no page to choose files.", "Dieses Gerät hat keine Dateiauswahl."));
+            tell(say("Bu cihazda dosya seçici yok.", "This device has no app for choosing files.", "Auf diesem Gerät gibt es keine App zum Auswählen von Dateien."));
         }
     }
 
@@ -154,7 +154,7 @@ public class Start extends Game {
             try {
                 message = transfer(wish & ~1, Title.values()[wish & 1], uri);
             } catch (IOException | RuntimeException e) {
-                message = say("Kopyalanamadı: ", "Could not be copied: ", "Kopieren ging nicht: ") + e.getMessage();
+                message = say("Kopyalanamadı: ", "Copying failed: ", "Kopieren fehlgeschlagen: ") + e.getMessage();
             }
             tell(message);
         }).start();
@@ -165,7 +165,7 @@ public class Start extends Game {
             try (InputStream in = new FileInputStream(save(title)); OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                 copy(in, out);
             }
-            return say("Kayıt dışarı verildi.", "The saved game was exported.", "Der Spielstand wurde ausgegeben.");
+            return say("Kayıt dışarı verildi.", "The saved game was exported.", "Der Spielstand wurde exportiert.");
         }
         // The game skips other files without a word
         if (what == PATCH && !name(uri).toLowerCase(java.util.Locale.ROOT).matches(".*\\.(bps|ips)")) {
@@ -180,8 +180,8 @@ public class Start extends Game {
             if (what == ROM) {
                 Title found = find(part);
                 if (found == null) {
-                    return say("Bu dosya iki oyundan birinin Avrupa ROM'u değil.", "This file is not a European ROM of one of the two games.",
-                        "Diese Datei ist keine europäische ROM der beiden Spiele.");
+                    return say("Bu dosya iki oyundan birinin Avrupa ROM'u değil.", "This is not a European ROM of Hotel Dusk or Last Window.",
+                        "Das ist keine europäische ROM von Hotel Dusk oder Last Window.");
                 }
                 target = rom(found);
             }
@@ -189,7 +189,7 @@ public class Start extends Game {
             // Only a complete file takes the place of the old one
             if (what == SAVE_IN && target.exists()) target.renameTo(new File(getFilesDir(), target.getName() + ".old"));
             if (!part.renameTo(target)) throw new IOException(target.getName());
-            if (what == SAVE_IN) return say("Kayıt içeri alındı.", "The saved game was imported.", "Der Spielstand wurde eingelesen.");
+            if (what == SAVE_IN) return say("Kayıt içeri alındı.", "The saved game was imported.", "Der Spielstand wurde importiert.");
             return say("Eklendi: ", "Added: ", "Hinzugefügt: ") + name(uri);
         } finally {
             part.delete();
