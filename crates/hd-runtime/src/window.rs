@@ -7,13 +7,15 @@
 
 use crate::controls::{Action, HINGE, Settings, THIN_GAP};
 use crate::buttons::{self, Button, HAS_BUTTONS};
-use crate::menu::Menu;
+use crate::front::{Choice, Front, Key};
+use crate::menu::{Menu, Part};
 use crate::pad::{self, Button as Pad};
 use crate::screen::{Place, Screen};
 use crate::speaker::Control;
 use hd_runtime::dialogue::Log;
 use hd_runtime::gpu::Painter;
 use hd_runtime::puzzle::SkipButton;
+use hd_runtime::settings::GameLanguage;
 use hd_runtime::{Title, language, say};
 use hd_runtime::video::{FAST, HEIGHT, Input, Output, Pen, Player, Screens, Shown, WIDTH};
 use std::path::PathBuf;
@@ -128,6 +130,9 @@ const FULL : KeyCode = KeyCode::F11;
 /// Together they do the same as `MENU`.
 const PAD_MENU : [Pad; 2] = [Pad::Start, Pad::Select];
 
+/// So long the first page does not listen to the gamepad when it has just come.
+const SETTLING : Duration = Duration::from_millis(400);
+
 /// How far the stick moves the pen in a second, in pixels of the book.
 const PEN_SPEED : f32 = 260.0;
 
@@ -155,6 +160,8 @@ enum Event {
     Touch(Touch),
     /// The button "back" of a phone.
     Back,
+    /// The first page is in front again, or a file for it is there.
+    Look,
     Ended,
 }
 
@@ -179,6 +186,11 @@ pub fn back() {
     WINDOW.get().into_iter().for_each(|window| _ = window.send_event(Event::Back));
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn look() {
+    WINDOW.get().into_iter().for_each(|window| _ = window.send_event(Event::Look));
+}
+
 /// Tells the window that the game has ended, also if it ends with a panic.
 struct End(EventLoopProxy<Event>);
 
@@ -191,14 +203,15 @@ impl Drop for End {
 /// Opens the window and runs `game` with the output for its pictures, what the
 /// player does and the painter for its 3D scenes. Ends the program when the window is closed. The
 /// settings of the player are in the file `path`; the speakers follow `control`,
-/// and the menu presses `skip` and shows the `log`.
+/// and the menu presses `skip` and shows the `log`. Without a `rom` the first page
+/// asks which game to play.
 pub fn run(
-    title : Title,
+    rom : Option<(Title, PathBuf)>,
     path : PathBuf,
     control : Arc<Control>,
     skip : Arc<SkipButton>,
     log : Log,
-    game : impl FnOnce(Output, Player, Painter) -> Result<(), String> + Send + 'static,
+    game : impl FnOnce(PathBuf, GameLanguage, Output, Player, Painter) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
     let mut events = EventLoop::with_user_event();
     #[cfg(target_os = "android")]
@@ -213,12 +226,12 @@ pub fn run(
     let player = player(shared.clone());
     let pads = events.create_proxy();
     pad::watch(move |state| pads.send_event(Event::Pad(state)).is_ok());
-    let start = move |painter| {
+    let start = move |rom, language, painter| {
         std::thread::spawn(move || {
             let _end = end;
             #[cfg(target_os = "android")]
             crate::android::hurry();
-            game(output, player, painter)
+            game(rom, language, output, player, painter)
         })
     };
 
@@ -226,8 +239,13 @@ pub fn run(
     language::set(settings.menu);
     // RecompLauncher says so when the player sits in front of a television
     settings.full |= std::env::var("RECOMPLAUNCHER_MODE").is_ok_and(|mode| mode == "bigpicture");
+    let (title, rom) = rom.map_or((None, None), |(title, rom)| (Some(title), Some(rom)));
     let mut book = Book {
-        title,
+        front : title.is_none().then(|| Front::new(None)),
+        since : Instant::now(),
+        title : title.unwrap_or_default(),
+        rom,
+        painter : None,
         shared,
         settings,
         path,
@@ -262,6 +280,10 @@ type Game = JoinHandle<Result<(), String>>;
 
 /// The window and what the player does in it.
 struct Book {
+    /// The first page, until the game has its first picture.
+    front : Option<Front>,
+    /// Since when the first page is in front.
+    since : Instant,
     title : Title,
     shared : Link,
     settings : Settings,
@@ -271,7 +293,10 @@ struct Book {
     skip : Arc<SkipButton>,
     log : Log,
     /// Starts the game, as soon as the window is open.
-    start : Option<Box<dyn FnOnce(Painter) -> Game>>,
+    start : Option<Box<dyn FnOnce(PathBuf, GameLanguage, Painter) -> Game>>,
+    /// What it needs.
+    rom : Option<PathBuf>,
+    painter : Option<Painter>,
     game : Option<Game>,
     open : Option<(Arc<Window>, Screen, Menu)>,
     /// The last picture, for when the gap changes while the game stands still.
@@ -309,14 +334,18 @@ impl ApplicationHandler<Event> for Book {
                 events.exit();
             }
             self.rest(false);
+            self.look();
             return;
         }
-        match open(events, self.title, self.settings.gap) {
+        match open(events, self.front.is_none().then_some(self.title), self.settings.gap) {
             Ok((window, mut screen, painter)) => {
                 apply(&self.settings, &window, &mut screen, &self.control);
-                let menu = Menu::new(&window, self.title, self.settings.game, self.skip.clone(), self.log.clone());
+                let mut menu = Menu::new(&window, self.title, self.settings.game, self.skip.clone(), self.log.clone());
+                menu.is_front = self.front.is_some();
                 self.open = Some((window, screen, menu));
-                self.game = self.start.take().map(|start| start(painter));
+                self.painter = Some(painter);
+                self.since = Instant::now();
+                self.begin();
                 self.open.iter().for_each(|(window, ..)| window.request_redraw());
             }
             Err(error) => {
@@ -343,6 +372,9 @@ impl ApplicationHandler<Event> for Book {
                 if has_focus && state.motion != [0.0; 2] {
                     self.steer(state.motion);
                 }
+                if self.front.is_some() {
+                    return self.front_pad(events, if has_focus { state.held } else { Vec::new() }, old);
+                }
                 self.pad(if has_focus { state.held } else { Vec::new() });
                 self.settle(was_open, old);
                 self.quit(events);
@@ -354,9 +386,19 @@ impl ApplicationHandler<Event> for Book {
             Event::Back => {
                 let Some((.., menu)) = &mut self.open else { return };
                 let (was_open, old) = (menu.is_open, self.settings.clone());
+                if let Some(front) = &mut self.front {
+                    if was_open {
+                        menu.set_open(false);
+                    } else if !front.back() && front.starts.is_none() {
+                        self.choose(events, Choice::Quit);
+                    }
+                    self.open.iter().for_each(|(window, ..)| window.request_redraw());
+                    return;
+                }
                 menu.set_open(!was_open);
                 self.settle(was_open, old);
             }
+            Event::Look => self.look(),
             Event::Ended => {
                 self.ended = true;
                 events.exit();
@@ -365,10 +407,19 @@ impl ApplicationHandler<Event> for Book {
     }
 
     fn window_event(&mut self, events : &ActiveEventLoop, _ : WindowId, event : WindowEvent) {
-        let Some((window, screen, menu)) = &mut self.open else { return };
+        let Some((window, _, menu)) = &mut self.open else { return };
         let (was_open, old) = (menu.is_open, self.settings.clone());
         let is_for_menu = menu.takes_key();
-        menu.event(window, &event, &mut self.settings);
+        let is_covered = was_open || self.front.as_ref().is_some_and(Front::has_sheet);
+        // The first page has its own way for the keys
+        if self.front.is_none() || is_covered || !matches!(event, WindowEvent::KeyboardInput { .. }) {
+            menu.event(window, &event, &mut self.settings);
+        }
+        if self.front.is_some() && self.front_event(events, &event, was_open) {
+            self.follow_front(events, old);
+            return;
+        }
+        let Some((window, screen, menu)) = &mut self.open else { return };
         match event {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Resized(size) => {
@@ -385,8 +436,13 @@ impl ApplicationHandler<Event> for Book {
                         self.shared.0.lock().unwrap().spare = Some(old);
                     }
                     self.is_dark = false;
+                    if self.front.take().is_some() {
+                        menu.leave_front();
+                        self.stale.clone_from(&self.pads);
+                    }
                 }
                 let drawing = match menu.is_open {
+                    _ if let Some(front) = &mut self.front => Some(menu.draw_front(window, front, &mut self.settings)),
                     true => Some(menu.draw(window, &mut self.settings)),
                     false if self.is_dark => Some(menu.note(window, &say!("Oyun hazırlanıyor...", "Getting the game ready..." | "Das Spiel wird vorbereitet …"))),
                     false if HAS_BUTTONS => {
@@ -463,6 +519,9 @@ impl ApplicationHandler<Event> for Book {
             }
             _ => {}
         }
+        if self.front.is_some() {
+            return self.follow_front(events, old);
+        }
         self.settle(was_open, old);
         self.quit(events);
     }
@@ -523,13 +582,175 @@ impl Book {
 
     fn quit(&mut self, events : &ActiveEventLoop) {
         let Some((.., menu)) = &mut self.open else { return };
-        if menu.changes_game() && let Err(error) = crate::player::start(self.title.other()) {
+        let next = if menu.changes_game() { Some(Some(self.title.other())) } else { menu.leaves().then_some(None) };
+        if let Some(Err(error)) = next.map(crate::player::start) {
             menu.set_error(Some(error));
             return;
         }
         if menu.quits() {
             events.exit();
         }
+    }
+
+    /// Starts the game, if it is known which one and the window is there.
+    fn begin(&mut self) {
+        let Some(rom) = self.rom.take_if(|_| self.painter.is_some()) else { return };
+        let (Some(start), Some(painter), Some((window, _, menu))) = (self.start.take(), self.painter.take(), &mut self.open) else { return };
+        menu.begin(self.title, self.settings.game);
+        window.set_title(self.title.name());
+        self.game = Some(start(rom, self.settings.game, painter));
+    }
+
+    /// The first page is in front again: the game has ended, or a file has come.
+    fn look(&mut self) {
+        let Some(front) = &mut self.front else { return };
+        #[cfg(target_os = "android")]
+        {
+            // The game had the same settings
+            self.settings = Settings::open(&self.path);
+            language::set(self.settings.menu);
+            front.starts = None;
+            front.message = crate::player::message().or(front.message.take());
+        }
+        front.look();
+        self.since = Instant::now();
+        self.open.iter().for_each(|(window, ..)| window.request_redraw());
+    }
+
+    /// What an event does on the first page. False if it does the same as in the game.
+    fn front_event(&mut self, events : &ActiveEventLoop, event : &WindowEvent, was_open : bool) -> bool {
+        let (Some((window, _, menu)), Some(front)) = (&mut self.open, &mut self.front) else { return false };
+        match event {
+            WindowEvent::RedrawRequested => {
+                // Only the picture of the game comes from there
+                return false;
+            }
+            WindowEvent::KeyboardInput { event : key, is_synthetic, .. } => {
+                let PhysicalKey::Code(code) = key.physical_key else { return true };
+                if *is_synthetic || key.repeat {
+                    return true;
+                }
+                let is_down = key.state.is_pressed();
+                if key_changed(&mut self.keys, code, is_down) {
+                    self.settings.full ^= true;
+                } else if is_down && !was_open {
+                    match code {
+                        KeyCode::Escape => _ = front.back(),
+                        KeyCode::ArrowUp | KeyCode::KeyW => front.key(Key::Up),
+                        KeyCode::ArrowDown | KeyCode::KeyS => front.key(Key::Down),
+                        KeyCode::ArrowLeft | KeyCode::KeyA => front.key(Key::Left),
+                        KeyCode::ArrowRight | KeyCode::KeyD => front.key(Key::Right),
+                        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => front.key(Key::Accept),
+                        _ => {}
+                    }
+                }
+                window.request_redraw();
+            }
+            WindowEvent::CursorMoved { position, .. } => self.mouse = Some(*position),
+            WindowEvent::Touch(_) => menu.pointer = None,
+            WindowEvent::Focused(false) => {
+                self.keys.clear();
+                self.pads.clear();
+                self.since = Instant::now();
+            }
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::MouseInput { .. } => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// These buttons of the gamepad are held now, on the first page.
+    fn front_pad(&mut self, events : &ActiveEventLoop, held : Vec<Pad>, old : Settings) {
+        let (Some((window, _, menu)), Some(front)) = (&mut self.open, &mut self.front) else { return };
+        // A button that was still held from before must not start a game
+        let is_ready = self.since.elapsed() > SETTLING;
+        let new : Vec<Pad> = held.iter().copied().filter(|pad| is_ready && !self.pads.contains(pad)).collect();
+        let is_covered = menu.is_open || front.has_sheet();
+        for pad in new {
+            if menu.is_open && menu.pad(pad, &mut self.settings) {
+                continue;
+            }
+            let key = match pad {
+                Pad::DPadUp => Some((Key::Up, egui::Key::ArrowUp)),
+                Pad::DPadDown => Some((Key::Down, egui::Key::ArrowDown)),
+                Pad::DPadLeft => Some((Key::Left, egui::Key::ArrowLeft)),
+                Pad::DPadRight => Some((Key::Right, egui::Key::ArrowRight)),
+                Pad::South => Some((Key::Accept, egui::Key::Enter)),
+                _ => None,
+            };
+            match (key, pad) {
+                (Some((Key::Accept, _)), _) if is_covered && menu.pointer.is_some() => {}
+                (Some((key, egui_key)), _) => {
+                    if key != Key::Accept {
+                        menu.pointer = None;
+                    }
+                    if is_covered { menu.walk(window, egui_key) } else { front.key(key) }
+                }
+                (None, Pad::East) if menu.is_open => menu.set_open(false),
+                (None, Pad::East) => _ = front.back(),
+                _ => {}
+            }
+        }
+        let clicks = |pads : &[Pad]| pads.contains(&Pad::South);
+        if is_covered && is_ready && clicks(&held) != clicks(&self.pads) && let Some(pointer) = menu.pointer {
+            menu.click(window, pointer, clicks(&held));
+        }
+        self.pads = held;
+        window.request_redraw();
+        self.follow_front(events, old);
+    }
+
+    /// After every event on the first page: does what the player has chosen there.
+    fn follow_front(&mut self, events : &ActiveEventLoop, old : Settings) {
+        let (Some((window, screen, menu)), Some(front)) = (&mut self.open, &mut self.front) else { return };
+        if self.settings != old {
+            language::set(self.settings.menu);
+            apply(&self.settings, window, screen, &self.control);
+            menu.set_error(self.settings.save(&self.path).err());
+            if self.settings.gap != old.gap {
+                screen.resize_picture(book_size(self.settings.gap));
+            }
+            window.request_redraw();
+        }
+        if let Some(choice) = front.choice() {
+            self.choose(events, choice);
+        }
+    }
+
+    fn choose(&mut self, events : &ActiveEventLoop, choice : Choice) {
+        let (Some((window, _, menu)), Some(front)) = (&mut self.open, &mut self.front) else { return };
+        window.request_redraw();
+        match choice {
+            Choice::Play(title) => {
+                front.starts = Some(title);
+                menu.pointer = None;
+                #[cfg(target_os = "android")]
+                crate::player::play(title);
+                #[cfg(not(target_os = "android"))]
+                if let Some(rom) = crate::player::rom(title) {
+                    crate::player::plays(&rom);
+                    (self.title, self.rom) = (title, Some(rom));
+                    self.begin();
+                }
+            }
+            Choice::Settings => menu.open_part(Part::Settings),
+            Choice::Controls => menu.open_part(Part::Controls),
+            Choice::Files(wish) => {
+                front.message = crate::player::fulfil(wish, window);
+                front.look();
+                // The dialog has seen the keys go up
+                self.keys.clear();
+                self.since = Instant::now();
+            }
+            Choice::Folder => front.message = crate::player::open_folder().err(),
+            #[cfg(target_os = "android")]
+            Choice::Quit => crate::player::quit(),
+            #[cfg(not(target_os = "android"))]
+            Choice::Quit => events.exit(),
+        }
+        #[cfg(target_os = "android")]
+        let _ = events;
     }
 
     /// After every event: follows the settings if they are not the `old` ones
@@ -645,7 +866,7 @@ fn press(fingers : &mut Vec<(Finger, PhysicalPosition<f64>)>, finger : Finger, a
 
 /// Opens the window in the middle of the monitor, as large as four fifths of
 /// it. The pages are `gap` pixels apart.
-fn open(events : &ActiveEventLoop, title : Title, gap : u8) -> Result<(Arc<Window>, Screen, Painter), String> {
+fn open(events : &ActiveEventLoop, title : Option<Title>, gap : u8) -> Result<(Arc<Window>, Screen, Painter), String> {
     let (book, widest) = (book_size(gap), book_size(HINGE));
     if cfg!(target_os = "android") {
         // The app has one window, as large as the screen
@@ -659,7 +880,7 @@ fn open(events : &ActiveEventLoop, title : Title, gap : u8) -> Result<(Arc<Windo
     let scale = crate::screen::place(book, (room.width * 4 / 5, room.height * 4 / 5), 0.0, 1.0).scale.max(1.0);
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
-        .with_title(title.name())
+        .with_title(title.map_or("Hotel Dusk / Last Window", Title::name))
         .with_inner_size(size)
         .with_min_inner_size(PhysicalSize::new(widest.0, widest.1))
         .with_visible(false);

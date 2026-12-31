@@ -101,6 +101,8 @@ public class Game extends NativeActivity {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         for (int i = 0; i < KEYS.length; i++) {
             if (KEYS[i] == code) {
+                // One that was held before this page came does not count
+                if (down && event.getRepeatCount() > 0) return true;
                 keys = down ? keys | 1 << i : keys & ~(1 << i);
                 send();
                 return true;

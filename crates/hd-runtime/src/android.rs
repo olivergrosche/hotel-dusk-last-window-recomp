@@ -125,6 +125,18 @@ extern "system" fn Java_hoteldusk_Game_back(_ : *mut c_void, _ : *mut c_void) {
     window::back();
 }
 
+/// Waits until the first page needs something from Java.
+#[unsafe(no_mangle)]
+extern "system" fn Java_hoteldusk_Start_wish(_ : *mut c_void, _ : *mut c_void) -> i32 {
+    crate::player::wish()
+}
+
+/// The first page is in front again, or a file was copied.
+#[unsafe(no_mangle)]
+extern "system" fn Java_hoteldusk_Start_look(_ : *mut c_void, _ : *mut c_void) {
+    window::look();
+}
+
 /// The buttons of the gamepad, as bits in the order of `source::Button`, and its
 /// sticks. For Java down is positive.
 #[unsafe(no_mangle)]

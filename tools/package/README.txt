@@ -7,10 +7,10 @@ one or both, the European versions, as an .nds or .zip file:
 
 START
 1. Unpack the zip into a folder. The program does not run inside of the zip.
-2. Open HotelDuskLastWindow.exe and choose your ROM. The first time, the code of
-   the game is translated on your PC, which takes a few seconds.
-The program starts the game that you played last. The F1 menu has a button for the
-other one. For another ROM, drop the file on HotelDuskLastWindow.exe.
+2. Open HotelDuskLastWindow.exe and add your ROM on the start page. The first time,
+   the code of the game is translated on your PC, which takes a few seconds.
+The start page also has the settings, the controls and your saved games. The F1 menu
+in a game leads back to it; save your game before.
 
 CONTROLS (the F1 menu changes them)
                    KEYBOARD AND MOUSE  GAMEPAD (Xbox)

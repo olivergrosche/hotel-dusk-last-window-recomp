@@ -7,6 +7,7 @@
 mod android;
 mod buttons;
 mod controls;
+mod front;
 mod launcher;
 mod menu;
 mod pad;
@@ -69,30 +70,34 @@ fn run(mut args : Vec<String>) -> Result<(), String> {
     };
     let frames = args.get(1).filter(|_| wanted.is_none()).map(|text| text.parse::<u32>()).transpose().map_err(|_| USAGE)?;
     let path = match args.first().filter(|_| wanted.is_none()) {
-        Some(path) => PathBuf::from(path),
+        Some(path) => Some(PathBuf::from(path)),
+        // The first page asks for the game
+        None if PACKAGE && wanted.is_none() && player::has_front() => None,
         None if PACKAGE => match player::choose_rom(wanted)? {
-            Some(path) => path,
+            Some(path) => Some(path),
             None => return Ok(()),
         },
         None => return Err(USAGE.into()),
     };
-    let title = prepare::title(&path)?;
+    let game = path.map(|path| Ok::<_, String>((prepare::title(&path)?, path))).transpose()?;
     let sound = sound.map(|file| wav::save_sound(&file).map_err(|e| say!("{file} yazılamadı: {e}", "{file} could not be written: {e}" | "{file} ließ sich nicht schreiben: {e}"))).transpose()?;
-    match frames {
-        None => {
+    match (frames, game) {
+        (None, game) => {
             // A PC without speakers can still show the game
             let control = Arc::<speaker::Control>::default();
-            let speaker = speaker::open(control.clone()).inspect_err(|e| eprintln!("{}", say!("ses açılamadı, oyun sessiz: {e}", "no sound: {e}" | "kein Ton: {e}"))).ok();
+            // On Android the first page has a process of its own, without a game
+            let is_silent = cfg!(target_os = "android") && game.is_none();
+            let speaker = (!is_silent).then(|| speaker::open(control.clone())).transpose().inspect_err(|e| eprintln!("{}", say!("ses açılamadı, oyun sessiz: {e}", "no sound: {e}" | "kein Ton: {e}"))).ok().flatten();
             let (speaker, _stream) = speaker.unzip();
             let sound = both(speaker, sound);
-            let settings = settings_file(&path)?;
-            let language = controls::Settings::open(&settings).game;
+            let settings = settings_file(game.as_ref().map_or(Path::new(""), |(_, path)| path))?;
             let (skip, log) = (Arc::<SkipButton>::default(), Log::default());
             let shared = (skip.clone(), log.clone());
-            window::run(title, settings, control, skip, log, move |output, player, painter| start(&path, language, None, Some((output, player, Some(painter))), sound, shared))
+            window::run(game, settings, control, skip, log, move |path, language, output, player, painter| start(&path, language, None, Some((output, player, Some(painter))), sound, shared))
         }
         // The run stops when the last frame begins to be shown
-        Some(frames) => {
+        (Some(_), None) => Err(USAGE.into()),
+        (Some(frames), Some((_, path))) => {
             let picture = args.get(2).cloned().map(|file| -> Screen { (window::save_picture(file, frames.saturating_sub(1)), Box::new(Input::default), None) });
             // Without a window the processor draws, so that every PC gives
             // the same picture

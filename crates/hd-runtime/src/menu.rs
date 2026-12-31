@@ -2,6 +2,7 @@
 //! pictures look and how loud it is. Source of the calls: docs.rs/egui and docs.rs/egui-winit.
 
 use crate::controls::{self, ACTIONS, Key, Settings};
+use crate::front::{self, Front};
 use crate::buttons::{Button, HAS_BUTTONS, Spot};
 use crate::pad::Button as Pad;
 use crate::screen::Drawing;
@@ -26,6 +27,9 @@ const SPACING : [f32; 2] = [16.0, 8.0];
 /// Wide enough for the longest text, so that nothing moves when a key changes.
 const COLUMN : f32 = 96.0;
 
+/// How wide the settings are on the first page.
+const SETTINGS_WIDTH : f32 = 700.0;
+
 /// How wide the list of what was said is, and how large its letters are.
 const LOG_WIDTH : f32 = 640.0;
 const LOG_LETTERS : f32 = 18.0;
@@ -35,6 +39,10 @@ const NAME_COLOR : Color32 = Color32::from_rgb(255, 173, 115);
 
 /// Around the menu.
 const MARGIN : i8 = 16;
+
+/// egui does not know what the graphics card can do. The picture of the first page is
+/// wider than what it expects.
+const LARGEST_TEXTURE : usize = 4096;
 
 /// How large the ring of the pointer is.
 const POINTER : f32 = 9.0;
@@ -55,6 +63,8 @@ pub struct Menu {
     page : Page,
     /// Where the gamepad has moved the pen, if nothing else shows it.
     pub pointer : Option<PhysicalPosition<f64>>,
+    /// The first page is shown, which gets the events like the menu.
+    pub is_front : bool,
     /// Translates the events of the window for egui.
     state : State,
 }
@@ -68,6 +78,15 @@ enum Device {
     Gamepad,
 }
 
+/// Before the game the first page shows the two halves of the menu one by one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Part {
+    #[default]
+    All,
+    Settings,
+    Controls,
+}
+
 /// What the menu shows besides the settings.
 #[derive(Default)]
 struct Page {
@@ -76,6 +95,7 @@ struct Page {
     /// What was said, and whether that is shown instead of the settings.
     log : Log,
     shows_log : bool,
+    part : Part,
     device : Device,
     /// The action that gets the next key or button.
     waiting : Option<usize>,
@@ -85,6 +105,8 @@ struct Page {
     quits : bool,
     /// The player wants to play the other one, which is not `title`.
     changes_game : bool,
+    /// The player wants to go back to the first page.
+    leaves : bool,
     title : Title,
     /// Skips the puzzle that is open.
     skip : Arc<SkipButton>,
@@ -95,8 +117,51 @@ struct Page {
 impl Menu {
     /// `started` is the language in which the game starts now.
     pub fn new(window : &Window, title : Title, started : GameLanguage, skip : Arc<SkipButton>, log : Log) -> Menu {
-        let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, None);
-        Menu { is_open : false, hint_start : None, is_known : false, page : Page { title, started, skip, log, ..Page::default() }, pointer : None, state }
+        let state = State::new(egui::Context::default(), ViewportId::ROOT, window, None, None, Some(LARGEST_TEXTURE));
+        Menu { is_open : false, hint_start : None, is_known : false, page : Page { title, started, skip, log, ..Page::default() }, pointer : None, is_front : false, state }
+    }
+
+    /// This game starts now, in this language.
+    pub fn begin(&mut self, title : Title, started : GameLanguage) {
+        (self.page.title, self.page.started) = (title, started);
+    }
+
+    /// Opens a part of the menu before the game.
+    pub fn open_part(&mut self, part : Part) {
+        self.set_open(true);
+        self.page.part = part;
+        self.is_known = false;
+    }
+
+    /// One picture of the first page, with the menu if that is open.
+    pub fn draw_front(&mut self, window : &Window, front : &mut Front, settings : &mut Settings) -> Drawing {
+        let Menu { is_open, page, state, pointer, .. } = self;
+        picture(state, window, |ui| {
+            front.show(ui, *is_open);
+            if *is_open {
+                *is_open = page.show(ui, settings);
+            }
+            if *is_open || front.has_sheet() {
+                front::show_focus(ui.ctx());
+            }
+            show_pointer(ui, *pointer);
+        })
+    }
+
+    /// The game has its first picture.
+    pub fn leave_front(&mut self) {
+        self.is_front = false;
+        front::uncolor(self.state.egui_ctx());
+    }
+
+    /// Lets the gamepad go through the buttons of egui, and press one of them.
+    pub fn walk(&mut self, window : &Window, key : egui::Key) {
+        // The first step only finds the first button
+        let has_focus = self.state.egui_ctx().memory(|memory| memory.focused().is_some());
+        let key = if has_focus || key == egui::Key::Enter { key } else { egui::Key::Tab };
+        let event = |pressed| Event::Key { key, physical_key : None, pressed, repeat : false, modifiers : Modifiers::NONE };
+        self.state.egui_input_mut().events.extend([event(true), event(false)]);
+        window.request_redraw();
     }
 
     pub fn set_open(&mut self, open : bool) {
@@ -128,6 +193,13 @@ impl Menu {
         changes
     }
 
+    /// The same for the first page.
+    pub fn leaves(&mut self) -> bool {
+        let leaves = std::mem::take(&mut self.page.leaves);
+        self.page.quits |= leaves;
+        leaves
+    }
+
     pub fn quits(&self) -> bool {
         self.page.quits
     }
@@ -154,7 +226,7 @@ impl Menu {
     /// Has to see all events, also while the menu is closed: where the mouse is
     /// counts as soon as it opens. Escape closes it.
     pub fn event(&mut self, window : &Window, event : &WindowEvent, settings : &mut Settings) {
-        if !self.is_open {
+        if !self.is_open && !self.is_front {
             let _ = self.state.on_window_event(window, event);
             let _ = self.state.take_egui_input(window);
             return;
@@ -162,6 +234,7 @@ impl Menu {
         if let WindowEvent::KeyboardInput { event : key, is_synthetic : false, .. } = event
             && let PhysicalKey::Code(code) = key.physical_key
             && key.state.is_pressed()
+            && self.is_open
             && (self.page.waiting.is_some() || code == KeyCode::Escape)
         {
             let typed = letter(key);
@@ -296,88 +369,101 @@ impl Page {
         if self.shows_log {
             return self.show_log(ui);
         }
+        let part = self.part;
         let content = |ui : &mut Ui| {
-            ui.heading(if HAS_BUTTONS { "Gamepad".into() } else { say!("Kontroller", "Controls" | "Steuerung") });
-            // Hardly anybody has a keyboard at a phone
-            if !HAS_BUTTONS {
-                ui.horizontal(|ui| {
-                    for (device, name) in [(Device::Keyboard, say!("Klavye", "Keyboard" | "Tastatur")), (Device::Gamepad, "Gamepad".into())] {
-                        if ui.selectable_value(&mut self.device, device, name).changed() {
-                            self.waiting = None;
+            if part != Part::Settings {
+                ui.heading(if HAS_BUTTONS { "Gamepad".into() } else { say!("Kontroller", "Controls" | "Steuerung") });
+                // Hardly anybody has a keyboard at a phone
+                if !HAS_BUTTONS {
+                    ui.horizontal(|ui| {
+                        for (device, name) in [(Device::Keyboard, say!("Klavye", "Keyboard" | "Tastatur")), (Device::Gamepad, "Gamepad".into())] {
+                            if ui.selectable_value(&mut self.device, device, name).changed() {
+                                self.waiting = None;
+                            }
                         }
+                    });
+                }
+                ui.add_space(SPACING[1]);
+                // Two actions next to each other, so that it is not too high
+                let keys = Grid::new("keys").num_columns(6).min_col_width(COLUMN).spacing(SPACING).show(ui, |ui| {
+                    for row in 0..ACTIONS.div_ceil(2) {
+                        [row, row + ACTIONS.div_ceil(2)].into_iter().filter(|&n| n < ACTIONS).for_each(|n| self.row(ui, n, settings));
+                        ui.end_row();
+                    }
+                });
+                // The lines below would take the whole window
+                ui.set_max_width(keys.response.rect.width());
+                ui.add_space(SPACING[1]);
+                ui.weak(match self.device {
+                    Device::Keyboard => say!(
+                        "Sol fare düğmesi kalem, sağ fare düğmesi ikinci parmak. W, A, S, D de yürütür, başka bir iş vermediysen.",
+                        "The left mouse button is the pen, the right one a second finger. W, A, S and D also walk, unless you use them for something else." | "Die linke Maustaste ist der Stift, die rechte ein zweiter Finger. Mit W, A, S und D läufst du auch, solange du sie nicht anders belegst."
+                    ),
+                    Device::Gamepad => say!(
+                        "Sol çubuk yön tuşlarıyla aynı işi yapar, sağ çubuk kalemi gezdirir. Start ve Select birlikte bu menüyü açar, A tıklar.",
+                        "The left stick does the same as the D-pad, the right one moves the pen. Start and Select together open this menu, A clicks." | "Der linke Stick macht dasselbe wie das Steuerkreuz, der rechte bewegt den Stift. Start und Select zusammen öffnen dieses Menü, A klickt."
+                    ),
+                });
+                // Nobody finds this out alone
+                ui.weak(if HAS_BUTTONS { say!("İki şeyi birlikte itmek için iki parmak kullan.", "To push two things together use two fingers." | "Um zwei Dinge zusammen zu schieben, nimm zwei Finger.") } else { say!(
+                    "İki şeyi birlikte itmek için: birinin üstünde ikinci parmağı basılı tut, öbürüne kalemle bas ve kalemi it.",
+                    "To push two things together: hold the second finger on one, press the pen on the other and move the pen." | "Um zwei Dinge zusammen zu schieben: Halte den zweiten Finger auf das eine, drücke mit dem Stift auf das andere und bewege den Stift."
+                ) });
+            }
+            if part == Part::All {
+                ui.separator();
+            }
+            if part != Part::Controls {
+                if part == Part::Settings {
+                    ui.heading(say!("Ayarlar", "Settings" | "Einstellungen"));
+                    ui.add_space(SPACING[1]);
+                    // Otherwise the line below would take the whole window
+                    ui.set_max_width(SETTINGS_WIDTH.min(ui.available_width()));
+                }
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings" | "Figuren und Zeichnungen schärfen"));
+                    ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text" | "Schrift glätten"));
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures" | "3D-Texturen glätten"));
+                    ui.checkbox(&mut settings.instant, say!("Yazılar hemen görünsün", "Show texts at once" | "Text sofort anzeigen"));
+                });
+                if !HAS_BUTTONS {
+                    ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)" | "Vollbild (F11 oder Alt+Enter)"));
+                }
+                ui.horizontal(|ui| {
+                    ui.label(say!("Sayfaların arası", "Gap between the pages" | "Abstand der Seiten"));
+                    ui.add(Slider::new(&mut settings.gap, 0..=controls::HINGE));
+                    ui.weak(say!("64: iki sayfaya yayılan resimler hizalanır", "64: pictures across both pages line up" | "64: Bilder über beide Seiten passen zusammen"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(say!("Sayfaların boyu", "Size of the pages" | "Größe der Seiten"));
+                    ui.add(Slider::new(&mut settings.size, controls::SMALLEST..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
+                    if HAS_BUTTONS {
+                        ui.checkbox(&mut settings.covers, say!("Düğmeler sayfaların üstünde olabilir", "Buttons may cover the pages" | "Knöpfe dürfen auf den Seiten liegen"));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(say!("Ses", "Volume" | "Lautstärke"));
+                    ui.add(Slider::new(&mut settings.volume, 0..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Menu language / Menüsprache / Menü dili");
+                    for (language, _, name) in LANGUAGES {
+                        ui.radio_value(&mut settings.menu, language, name);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(say!("Oyunun dili", "Game language" | "Sprache des Spiels"));
+                    for (game, _, name) in GAME_LANGUAGES {
+                        ui.radio_value(&mut settings.game, game, name);
+                    }
+                    if part == Part::All && settings.game == self.started {
+                        ui.weak(say!("Yeniden başlatınca değişir", "Changes after a restart" | "Ändert sich nach einem Neustart"));
                     }
                 });
             }
-            ui.add_space(SPACING[1]);
-            // Two actions next to each other, so that it is not too high
-            let keys = Grid::new("keys").num_columns(6).min_col_width(COLUMN).spacing(SPACING).show(ui, |ui| {
-                for row in 0..ACTIONS.div_ceil(2) {
-                    [row, row + ACTIONS.div_ceil(2)].into_iter().filter(|&n| n < ACTIONS).for_each(|n| self.row(ui, n, settings));
-                    ui.end_row();
-                }
-            });
-            // The lines below would take the whole window
-            ui.set_max_width(keys.response.rect.width());
-            ui.add_space(SPACING[1]);
-            ui.weak(match self.device {
-                Device::Keyboard => say!(
-                    "Sol fare düğmesi kalem, sağ fare düğmesi ikinci parmak. W, A, S, D de yürütür, başka bir iş vermediysen.",
-                    "The left mouse button is the pen, the right one a second finger. W, A, S and D also walk, unless you use them for something else." | "Die linke Maustaste ist der Stift, die rechte ein zweiter Finger. Mit W, A, S und D läufst du auch, solange du sie nicht anders belegst."
-                ),
-                Device::Gamepad => say!(
-                    "Sol çubuk yön tuşlarıyla aynı işi yapar, sağ çubuk kalemi gezdirir. Start ve Select birlikte bu menüyü açar, A tıklar.",
-                    "The left stick does the same as the D-pad, the right one moves the pen. Start and Select together open this menu, A clicks." | "Der linke Stick macht dasselbe wie das Steuerkreuz, der rechte bewegt den Stift. Start und Select zusammen öffnen dieses Menü, A klickt."
-                ),
-            });
-            // Nobody finds this out alone
-            ui.weak(if HAS_BUTTONS { say!("İki şeyi birlikte itmek için iki parmak kullan.", "To push two things together use two fingers." | "Um zwei Dinge zusammen zu schieben, nimm zwei Finger.") } else { say!(
-                "İki şeyi birlikte itmek için: birinin üstünde ikinci parmağı basılı tut, öbürüne kalemle bas ve kalemi it.",
-                "To push two things together: hold the second finger on one, press the pen on the other and move the pen." | "Um zwei Dinge zusammen zu schieben: Halte den zweiten Finger auf das eine, drücke mit dem Stift auf das andere und bewege den Stift."
-            ) });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut settings.sharp, say!("Karakterleri ve çizimleri keskinleştir", "Sharpen people and drawings" | "Figuren und Zeichnungen schärfen"));
-                ui.checkbox(&mut settings.text, say!("Yazıları yumuşat", "Smooth text" | "Schrift glätten"));
-            });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut settings.soft, say!("3D dokuları yumuşat", "Smooth 3D textures" | "3D-Texturen glätten"));
-                ui.checkbox(&mut settings.instant, say!("Yazılar hemen görünsün", "Show texts at once" | "Text sofort anzeigen"));
-            });
-            if !HAS_BUTTONS {
-                ui.checkbox(&mut settings.full, say!("Tam ekran (F11 ya da Alt+Enter)", "Full screen (F11 or Alt+Enter)" | "Vollbild (F11 oder Alt+Enter)"));
-            }
-            ui.horizontal(|ui| {
-                ui.label(say!("Sayfaların arası", "Gap between the pages" | "Abstand der Seiten"));
-                ui.add(Slider::new(&mut settings.gap, 0..=controls::HINGE));
-                ui.weak(say!("64: iki sayfaya yayılan resimler hizalanır", "64: pictures across both pages line up" | "64: Bilder über beide Seiten passen zusammen"));
-            });
-            ui.horizontal(|ui| {
-                ui.label(say!("Sayfaların boyu", "Size of the pages" | "Größe der Seiten"));
-                ui.add(Slider::new(&mut settings.size, controls::SMALLEST..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
-                if HAS_BUTTONS {
-                    ui.checkbox(&mut settings.covers, say!("Düğmeler sayfaların üstünde olabilir", "Buttons may cover the pages" | "Knöpfe dürfen auf den Seiten liegen"));
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(say!("Ses", "Volume" | "Lautstärke"));
-                ui.add(Slider::new(&mut settings.volume, 0..=100).prefix(say!("%", "" | "")).suffix(say!("", "%" | " %")));
-            });
-            ui.horizontal(|ui| {
-                ui.label("Menu language / Menüsprache / Menü dili");
-                for (language, _, name) in LANGUAGES {
-                    ui.radio_value(&mut settings.menu, language, name);
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(say!("Oyunun dili", "Game language" | "Sprache des Spiels"));
-                for (game, _, name) in GAME_LANGUAGES {
-                    ui.radio_value(&mut settings.game, game, name);
-                }
-                if settings.game == self.started {
-                    ui.weak(say!("Yeniden başlatınca değişir", "Changes after a restart" | "Ändert sich nach einem Neustart"));
-                }
-            });
-            if let Some((.., name)) = GAME_LANGUAGES.iter().find(|(game, ..)| *game == settings.game && *game != self.started) {
+            if part == Part::All && let Some((.., name)) = GAME_LANGUAGES.iter().find(|(game, ..)| *game == settings.game && *game != self.started) {
                 // Otherwise it looks as if nothing had happened
                 ui.colored_label(ui.visuals().warn_fg_color, say!(
                     "{name} için oyunu kaydet, kapat ve yeniden aç. O zamana kadar dil aynı kalır.",
@@ -392,18 +478,20 @@ impl Page {
                 return false;
             }
             ui.horizontal(|ui| {
-                self.shows_log = ui.button(say!("Konuşma geçmişi", "Past dialogue" | "Dialogverlauf")).clicked();
+                self.shows_log = part == Part::All && ui.button(say!("Konuşma geçmişi", "Past dialogue" | "Dialogverlauf")).clicked();
                 if ui.button(say!("Varsayılana dön", "Back to the defaults" | "Zurücksetzen")).clicked() {
                     settings.reset();
                     self.waiting = None;
                 }
                 // On a phone the first page of the app asks for the game
-                if cfg!(feature = "package") && !HAS_BUTTONS {
+                if cfg!(feature = "package") && !HAS_BUTTONS && part == Part::All && crate::player::has_front() {
+                    self.leaves |= ui.button(say!("Başlangıç sayfası", "Start page" | "Startbildschirm")).clicked();
+                } else if cfg!(feature = "package") && !HAS_BUTTONS && part == Part::All {
                     let name = self.title.other().name();
                     self.changes_game |= ui.button(say!("{name} oyna", "Play {name}" | "{name} spielen")).clicked();
                 }
-                self.quits |= ui.button(say!("Oyundan çık", "Quit the game" | "Spiel beenden")).clicked();
-                !ui.button(if HAS_BUTTONS { say!("Kapat", "Close" | "Schließen") } else { say!("Kapat (F1)", "Close (F1)" | "Schließen (F1)") }).clicked()
+                self.quits |= part == Part::All && ui.button(say!("Oyundan çık", "Quit the game" | "Spiel beenden")).clicked();
+                !ui.button(if HAS_BUTTONS || part != Part::All { say!("Kapat", "Close" | "Schließen") } else { say!("Kapat (F1)", "Close (F1)" | "Schließen (F1)") }).clicked()
             }).inner
         };
         let room = ui.ctx().content_rect().size() * 0.9;
@@ -466,7 +554,7 @@ impl Page {
     fn row(&mut self, ui : &mut Ui, action : usize, settings : &Settings) {
         ui.label(controls::name(action));
         if self.waiting == Some(action) {
-            ui.label(RichText::new(say!("bir tuşa bas…", "press a key…" | "Taste drücken …")).color(Color32::YELLOW));
+            ui.label(RichText::new(say!("bir tuşa bas…", "press a key…" | "Taste drücken …")).color(ui.visuals().warn_fg_color));
             if ui.button(say!("vazgeç", "cancel" | "abbrechen")).clicked() {
                 self.waiting = None;
             }

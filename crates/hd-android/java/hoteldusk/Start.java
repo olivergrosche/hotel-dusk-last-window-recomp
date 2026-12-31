@@ -1,15 +1,9 @@
 package hoteldusk;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.view.WindowManager;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -22,35 +16,33 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * The first page of the app: asks for the player's ROMs and which game to start. Also
- * takes patches and saved games in and out, since nobody can look into the folder
+ * The first page of the app, which the Rust library draws, see front.rs. This part
+ * starts the games and takes files in and out, since nobody can look into the folder
  * of an app. Source: developer.android.com, "Access documents and other files from
  * shared storage".
  */
-public class Start extends Activity {
-    private static final int ROM = 1, PATCH = 2, SAVE_IN = 3, SAVE_OUT = 4;
+public class Start extends Game {
+    /** Waits until the page wants something: one of the numbers below, and 1 more for
+     * Last Window, see player_android.rs. */
+    static native int wish();
+    /** The page looks for new files and for a message. */
+    static native void look();
+
+    private static final int QUIT = 0, PLAY = 2, ROM = 4, SAVE_IN = 6, SAVE_OUT = 8, PATCH = 10;
 
     /** The games, with the code in their ROM, their files and the folder of their patches. */
     private enum Title {
-        HOTEL_DUSK("Hotel Dusk: Room 215", "AWIP", "game", "patches"),
-        LAST_WINDOW("Last Window: The Secret of Cape West", "YLUP", "last-window", "patches-last-window");
+        HOTEL_DUSK("AWIP", "game", "patches"),
+        LAST_WINDOW("YLUP", "last-window", "patches-last-window");
 
-        final String name, code, file, patches;
+        final String code, file, patches;
 
-        Title(String name, String code, String file, String patches) {
-            this.name = name;
+        Title(String code, String file, String patches) {
             this.code = code;
             this.file = file;
             this.patches = patches;
         }
     }
-
-    private File error;
-    /** The game whose files are shown, or whose file is being chosen. */
-    private Title files;
-    private LinearLayout page;
-    /** The game was started, and is in front of this page; a file is being copied. */
-    private boolean plays, isBehind, works;
 
     /** That of the menu of the game: en, de or tr. */
     private String language = "en";
@@ -62,8 +54,10 @@ public class Start extends Activity {
     /** The menu keeps its settings as lines like LANGUAGE = tr, see controls.rs. Before
      * the first start it is the language of the device. */
     private String findLanguage() {
-        try {
-            for (String line : read("settings.ini").split("\n")) {
+        try (InputStream in = new FileInputStream(new File(getFilesDir(), "settings.ini"))) {
+            ByteArrayOutputStream text = new ByteArrayOutputStream();
+            copy(in, text);
+            for (String line : new String(text.toByteArray(), StandardCharsets.UTF_8).split("\n")) {
                 if (line.startsWith("LANGUAGE = ")) return line.substring(11).trim();
             }
         } catch (IOException e) {
@@ -80,132 +74,126 @@ public class Start extends Activity {
         return new File(getFilesDir(), title.file + ".sav");
     }
 
-    private String read(String name) throws IOException {
-        try (InputStream in = new FileInputStream(new File(getFilesDir(), name))) {
-            ByteArrayOutputStream text = new ByteArrayOutputStream();
-            copy(in, text);
-            return new String(text.toByteArray(), StandardCharsets.UTF_8);
-        }
-    }
-
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        error = new File(getFilesDir(), "error.log");
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER);
-        int space = pixels(24);
-        page.setPadding(space, space, space, space);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(page);
-        setContentView(scroll);
-        plays = isBehind = state != null && state.getBoolean("plays");
-        if (state != null && state.getString("files") != null) files = Title.valueOf(state.getString("files"));
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        state.putBoolean("plays", plays);
-        // The app may be stopped while the player chooses a file
-        if (files != null) state.putString("files", files.name());
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Thread wishes = new Thread(() -> {
+            while (true) {
+                int wish = wish();
+                runOnUiThread(() -> fulfil(wish));
+            }
+        });
+        wishes.setDaemon(true);
+        wishes.start();
     }
 
     /** Also comes when the game is over. */
     @Override
     protected void onResume() {
         super.onResume();
-        // Started from the launcher the game comes a moment after this page
-        if (works || plays && !isBehind) return;
-        isBehind = false;
+        look();
+    }
+
+    /** The library cannot start twice in a process. */
+    @Override
+    protected void onDestroy() {
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    private void fulfil(int wish) {
+        if (isFinishing()) return;
+        Title title = Title.values()[wish & 1];
+        switch (wish & ~1) {
+            case QUIT:
+                finishAndRemoveTask();
+                break;
+            case PLAY:
+                Intent intent = new Intent(this, Game.class);
+                if (getIntent().getExtras() != null) intent.putExtras(getIntent().getExtras());
+                startActivity(intent.putExtra("HD_ROM", rom(title).getName()));
+                break;
+            case SAVE_OUT:
+                ask(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, title.file + ".sav"), wish);
+                break;
+            default:
+                ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), wish);
+        }
+    }
+
+    private void ask(Intent intent, int wish) {
         language = findLanguage();
-        String message = null;
-        if (plays) {
-            plays = false;
-            if (error.exists()) {
-                try {
-                    message = read("error.log");
-                } catch (IOException e) {
-                    message = e.toString();
+        try {
+            startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), wish);
+        } catch (android.content.ActivityNotFoundException e) {
+            // Some televisions have no page for files
+            tell(say("Bu cihazda dosya seçici yok.", "This device has no page to choose files.", "Dieses Gerät hat keine Dateiauswahl."));
+        }
+    }
+
+    /** Leaves a message for the first page. */
+    private void tell(String message) {
+        try (OutputStream out = new FileOutputStream(new File(getFilesDir(), "message.txt"))) {
+            out.write(message.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            // Then the page only shows the new files
+        }
+        look();
+    }
+
+    @Override
+    protected void onActivityResult(int wish, int result, Intent data) {
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        // The app may have been stopped meanwhile
+        language = findLanguage();
+        Uri uri = data.getData();
+        tell(say("Kopyalanıyor...", "Copying...", "Wird kopiert …"));
+        // A ROM has 128 MB; the page must not stand still so long
+        new Thread(() -> {
+            String message;
+            try {
+                message = transfer(wish & ~1, Title.values()[wish & 1], uri);
+            } catch (IOException | RuntimeException e) {
+                message = say("Kopyalanamadı: ", "Could not be copied: ", "Kopieren ging nicht: ") + e.getMessage();
+            }
+            tell(message);
+        }).start();
+    }
+
+    private String transfer(int what, Title title, Uri uri) throws IOException {
+        if (what == SAVE_OUT) {
+            try (InputStream in = new FileInputStream(save(title)); OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                copy(in, out);
+            }
+            return say("Kayıt dışarı verildi.", "The saved game was exported.", "Der Spielstand wurde ausgegeben.");
+        }
+        // The game skips other files without a word
+        if (what == PATCH && !name(uri).toLowerCase(java.util.Locale.ROOT).matches(".*\\.(bps|ips)")) {
+            return say("Bu bir .bps ya da .ips dosyası değil: ", "This is not a .bps or .ips file: ", "Das ist keine .bps- oder .ips-Datei: ") + name(uri);
+        }
+        File part = File.createTempFile("part", null, getFilesDir());
+        try {
+            try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(part)) {
+                copy(in, out);
+            }
+            File target = what == SAVE_IN ? save(title) : new File(new File(getFilesDir(), title.patches), name(uri));
+            if (what == ROM) {
+                Title found = find(part);
+                if (found == null) {
+                    return say("Bu dosya iki oyundan birinin Avrupa ROM'u değil.", "This file is not a European ROM of one of the two games.",
+                        "Diese Datei ist keine europäische ROM der beiden Spiele.");
                 }
+                target = rom(found);
             }
+            target.getParentFile().mkdirs();
+            // Only a complete file takes the place of the old one
+            if (what == SAVE_IN && target.exists()) target.renameTo(new File(getFilesDir(), target.getName() + ".old"));
+            if (!part.renameTo(target)) throw new IOException(target.getName());
+            if (what == SAVE_IN) return say("Kayıt içeri alındı.", "The saved game was imported.", "Der Spielstand wurde eingelesen.");
+            return say("Eklendi: ", "Added: ", "Hinzugefügt: ") + name(uri);
+        } finally {
+            part.delete();
         }
-        show(message);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        isBehind = true;
-    }
-
-    private void show(String message) {
-        page.removeAllViews();
-        if (message != null) text(message, 16);
-        if (files != null) {
-            showFiles(files);
-            return;
-        }
-        boolean hasAll = true;
-        for (Title title : Title.values()) {
-            if (!rom(title).exists()) {
-                hasAll = false;
-                continue;
-            }
-            text(title.name, 24);
-            Button play = button(say("Oyna", "Play", "Spielen"), v -> play(title));
-            if (title == Title.HOTEL_DUSK || !rom(Title.HOTEL_DUSK).exists()) play.requestFocus();
-            button(say("Kayıt ve yamalar", "Saved game and patches", "Spielstand und Patches"), v -> {
-                files = title;
-                show(null);
-            });
-            space();
-        }
-        if (hasAll) return;
-        text(say("Her oyun için kendi ROM'un gerekiyor: Avrupa sürümü, .nds ya da .zip.",
-            "Each game needs your own ROM: the European version, .nds or .zip.",
-            "Jedes Spiel braucht deine eigene ROM: die europäische Fassung, als .nds oder .zip."), 16);
-        for (Title title : Title.values()) {
-            if (!rom(title).exists()) text(title.name + " (" + title.code + ")", 14);
-        }
-        button(say("ROM ekle", "Add a ROM", "ROM hinzufügen"), v -> open(ROM));
-    }
-
-    /** What the player can do with the files of a game. */
-    private void showFiles(Title title) {
-        text(title.name, 24);
-        button(say("Yama ekle (.bps, .ips)", "Add a patch (.bps, .ips)", "Patch hinzufügen (.bps, .ips)"), v -> open(PATCH)).requestFocus();
-        button(say("Kaydı içeri al", "Import a saved game", "Spielstand einlesen"), v -> open(SAVE_IN));
-        if (save(title).exists()) button(say("Kaydı dışarı ver", "Export the saved game", "Spielstand ausgeben"), v -> {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(intent.setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, title.file + ".sav"), SAVE_OUT);
-        });
-        button(say("Başka ROM seç", "Choose another ROM", "Andere ROM wählen"), v -> open(ROM));
-        button(say("Geri", "Back", "Zurück"), v -> {
-            files = null;
-            show(null);
-        });
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        if (files == null || works) {
-            super.onBackPressed();
-            return;
-        }
-        files = null;
-        show(null);
-    }
-
-    private void play(Title title) {
-        plays = true;
-        error.delete();
-        Intent intent = new Intent(this, Game.class).putExtra("HD_ROM", rom(title).getName());
-        if (getIntent().getExtras() != null) intent.putExtras(getIntent().getExtras());
-        startActivity(intent);
     }
 
     /** The game of a ROM, also in a zip. Null if it is none that the app knows. */
@@ -237,67 +225,6 @@ public class Start extends Activity {
         return count == bytes.length;
     }
 
-    private void open(int what) {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), what);
-    }
-
-    @Override
-    protected void onActivityResult(int what, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        works = true;
-        page.removeAllViews();
-        text(say("Kopyalanıyor...", "Copying...", "Wird kopiert …"), 20);
-        // A ROM has 128 MB; the page must not stand still so long
-        new Thread(() -> {
-            String message;
-            try {
-                message = transfer(what, uri);
-            } catch (IOException | RuntimeException e) {
-                message = say("Kopyalanamadı: ", "Could not be copied: ", "Kopieren ging nicht: ") + e.getMessage();
-            }
-            String shown = message;
-            runOnUiThread(() -> {
-                works = false;
-                if (!isDestroyed()) show(shown);
-            });
-        }).start();
-    }
-
-    private String transfer(int what, Uri uri) throws IOException {
-        if (what == SAVE_OUT) {
-            try (InputStream in = new FileInputStream(save(files)); OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                copy(in, out);
-            }
-            return say("Kayıt dışarı verildi.", "The saved game was exported.", "Der Spielstand wurde ausgegeben.");
-        }
-        // The game skips other files without a word
-        if (what == PATCH && !name(uri).toLowerCase(java.util.Locale.ROOT).matches(".*\\.(bps|ips)")) {
-            return say("Bu bir .bps ya da .ips dosyası değil: ", "This is not a .bps or .ips file: ", "Das ist keine .bps- oder .ips-Datei: ") + name(uri);
-        }
-        File part = new File(getFilesDir(), "part");
-        try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(part)) {
-            copy(in, out);
-        }
-        File target;
-        if (what == ROM) {
-            Title title = find(part);
-            if (title == null) {
-                part.delete();
-                return say("Bu dosya iki oyundan birinin Avrupa ROM'u değil.", "This file is not a European ROM of one of the two games.",
-                    "Diese Datei ist keine europäische ROM eines der beiden Spiele.");
-            }
-            target = rom(title);
-        } else {
-            target = what == SAVE_IN ? save(files) : new File(new File(getFilesDir(), files.patches), name(uri));
-        }
-        target.getParentFile().mkdirs();
-        // Only a complete file takes the place of the old one
-        if (what == SAVE_IN && target.exists()) target.renameTo(new File(getFilesDir(), target.getName() + ".old"));
-        if (!part.renameTo(target)) throw new IOException(target.getName());
-        return what == ROM ? null : say("Eklendi: ", "Added: ", "Hinzugefügt: ") + target.getName();
-    }
-
     /** The name of a chosen file, without anything that could lead to another folder. */
     private String name(Uri uri) {
         String[] columns = {android.provider.OpenableColumns.DISPLAY_NAME};
@@ -312,31 +239,5 @@ public class Start extends Activity {
     private static void copy(InputStream in, OutputStream out) throws IOException {
         byte[] bytes = new byte[1 << 16];
         for (int count; (count = in.read(bytes)) > 0;) out.write(bytes, 0, count);
-    }
-
-    private void text(String text, int size) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(size);
-        view.setGravity(Gravity.CENTER);
-        view.setPadding(0, 0, 0, pixels(16));
-        page.addView(view);
-    }
-
-    private void space() {
-        page.addView(new View(this), new LinearLayout.LayoutParams(1, pixels(24)));
-    }
-
-    private Button button(String text, View.OnClickListener action) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setOnClickListener(action);
-        page.addView(button, new LinearLayout.LayoutParams(pixels(320), LinearLayout.LayoutParams.WRAP_CONTENT));
-        return button;
-    }
-
-    private int pixels(int size) {
-        return (int) (size * getResources().getDisplayMetrics().density);
     }
 }

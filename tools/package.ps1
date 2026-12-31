@@ -45,6 +45,7 @@ if ($LASTEXITCODE) { throw 'the licence of TinyCC could not be unpacked' }
 Rename-Item "$dir\licenses\COPYING" 'TinyCC (LGPL 2.1).txt'
 Copy-Item "$root\LICENSE" "$dir\licenses\Hotel Dusk Recomp (MIT).txt"
 Copy-Item "$root\crates\hd-runtime\src\anime4k\LICENSE" "$dir\licenses\Anime4K (MIT).txt"
+Copy-Item "$root\crates\hd-runtime\src\front\OFL.txt" "$dir\licenses\Squada One and Alegreya Sans (OFL).txt"
 Write-Licences "$dir\licenses\Rust libraries.txt"
 
 # Not Compress-Archive, which writes paths that only Windows understands

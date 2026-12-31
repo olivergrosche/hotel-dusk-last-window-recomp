@@ -42,9 +42,9 @@ versions do not work.
 | Last Window: The Secret of Cape West | `YLUP` |
 
 **Windows** (64-bit, 10 or 11): unpack the zip into a folder, start
-`HotelDuskLastWindow.exe` and choose your ROM. The first start takes a few seconds
-longer. Later the program starts the game that you played last, and the F1 menu has a
-button for the other one.
+`HotelDuskLastWindow.exe` and add your ROMs on the start page. The first start of a
+game takes a few seconds longer. The start page also has the settings, the controls
+and your saved games. The F1 menu in a game has a button that leads back to it.
 
 **Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
 your ROMs. Play with your fingers on the right page; the buttons are next to the
@@ -150,5 +150,7 @@ was copied from them.
 
 ## License
 
-The code is under the [MIT license](LICENSE). The game, its music and its
+The code is under the [MIT license](LICENSE). The picture of the start page is
+drawn for this project and shows nothing from the games; its fonts, Squada One and
+Alegreya Sans, are under the [SIL Open Font License](crates/hd-runtime/src/front/OFL.txt). The game, its music and its
 pictures, also those in the screenshots, belong to their owners.

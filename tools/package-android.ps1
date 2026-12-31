@@ -85,10 +85,11 @@ Copy-Item "$app\tcc\config.h" "$licences\TinyCC config.h"
 Copy-Item "$work\tcc\COPYING" "$licences\TinyCC (LGPL 2.1).txt"
 Copy-Item "$root\LICENSE" "$licences\Hotel Dusk Recomp (MIT).txt"
 Copy-Item "$root\crates\hd-runtime\src\anime4k\LICENSE" "$licences\Anime4K (MIT).txt"
+Copy-Item "$root\crates\hd-runtime\src\front\OFL.txt" "$licences\Squada One and Alegreya Sans (OFL).txt"
 Write-Licences "$licences\Rust libraries.txt"
 
 # The pages in Java
-javac --release 8 '-Xlint:-options' -cp $platform -d "$work\classes" (Get-ChildItem "$app\java" -Recurse -Filter *.java).FullName
+javac --release 8 -encoding UTF-8 '-Xlint:-options' -cp $platform -d "$work\classes" (Get-ChildItem "$app\java" -Recurse -Filter *.java).FullName
 Test-Result 'javac'
 java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api $oldest --lib $platform --output "$work\files" (Get-ChildItem "$work\classes" -Recurse -Filter *.class).FullName
 Test-Result 'd8'

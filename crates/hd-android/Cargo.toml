@@ -28,6 +28,7 @@ hd-rom = { path = "../hd-rom" }
 hd-runtime = { path = "../hd-runtime", features = ["package"] }
 winit = { version = "0.30", features = ["android-native-activity"] }
 wgpu = "30"
+png = "0.18"
 egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
 egui-winit = { version = "0.38", default-features = false }
 egui-wgpu = { version = "0.38", default-features = false }

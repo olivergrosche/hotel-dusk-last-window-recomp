@@ -9,8 +9,9 @@
     <application android:label="Hotel Dusk &amp; Last Window" android:icon="@drawable/icon" android:theme="@style/Page"
         android:extractNativeLibs="true" android:allowBackup="true"
         android:fullBackupContent="@xml/backup" android:dataExtractionRules="@xml/backup_rules" android:isGame="true">
-        <activity android:name="hoteldusk.Start" android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+        <activity android:name="hoteldusk.Start" android:exported="true" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale">
+            <meta-data android:name="android.app.lib_name" android:value="hoteldusk" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

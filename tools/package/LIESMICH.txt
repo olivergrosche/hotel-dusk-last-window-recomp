@@ -7,10 +7,11 @@ oder beiden, in der europäischen Fassung als .nds oder .zip:
 
 START
 1. Entpacke die Zip-Datei in einen Ordner. In der Zip-Datei läuft das Programm nicht.
-2. Starte HotelDuskLastWindow.exe und wähle deine ROM. Beim ersten Mal wird das
-   Spiel auf deinem PC übersetzt, das dauert ein paar Sekunden.
-Das Programm startet das zuletzt gespielte Spiel. Im Menü (F1) gibt es einen Knopf
-für das andere. Für eine andere ROM zieh die Datei auf HotelDuskLastWindow.exe.
+2. Starte HotelDuskLastWindow.exe und füge auf dem Startbildschirm deine ROM hinzu.
+   Beim ersten Mal wird das Spiel auf deinem PC übersetzt, das dauert ein paar
+   Sekunden.
+Auf dem Startbildschirm findest du auch Einstellungen, Steuerung und Spielstände.
+Aus dem Spiel kommst du über das Menü (F1) dorthin zurück; speichere vorher.
 
 STEUERUNG
 Gespielt wird mit dem Stift: linke Maustaste. Pfeiltasten oder WASD laufen.
