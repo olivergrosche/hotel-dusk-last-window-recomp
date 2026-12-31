@@ -38,6 +38,8 @@ pub struct Input {
     pub late : bool,
     /// Texts shall be there at once.
     pub instant : bool,
+    /// The music of the lobby in Hotel Dusk shall be silent.
+    pub no_lobby : bool,
 }
 
 /// A pixel of a finished screen. `color` alone is the picture of the DS, unless

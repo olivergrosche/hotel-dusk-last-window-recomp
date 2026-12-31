@@ -20,6 +20,14 @@ const CHANNEL_ORDER : [usize; 16] = [4, 5, 6, 7, 2, 0, 3, 1, 8, 9, 10, 11, 14, 1
 /// The channels that can make noise.
 const NOISE_CHANNELS : RangeInclusive<usize> = 14..=15;
 
+/// The music of Hotel Dusk that plays in the lobby, and while one walks through most
+/// of the other rooms: its size and the sum of its bytes. The table of the rooms
+/// says -2 for it, which 0x0202e790 turns into number 17.
+const LOBBY_MUSIC : (u32, u32) = (5404, 0xF394_105F);
+/// The beginning of a file with a sequence, and how long that is.
+const FILE_START : u32 = u32::from_le_bytes(*b"SSEQ");
+const FILE_HEADER : u32 = 0x1C;
+
 /// A track that reads this many events without a pause is broken.
 const MAX_EVENTS : usize = 10_000;
 
@@ -47,6 +55,8 @@ struct Player {
     speed : u16,
     collected : u32,
     bank : u32,
+    /// It plays the music that some players do not want to hear.
+    is_lobby : bool,
     /// Numbers of its tracks in the list of all tracks.
     tracks : [Option<usize>; 16],
 }
@@ -113,6 +123,9 @@ pub struct Sequencer {
     random : u32,
     /// The area shared with the game, once it is known.
     pub shared : Option<u32>,
+    /// Nobody hears the music of the lobby. It goes on, so that the game does not
+    /// notice anything.
+    pub mutes_lobby : bool,
     /// Things that are not there yet.
     pub missing : Vec<String>,
 }
@@ -126,8 +139,19 @@ impl Default for Sequencer {
             locked : 0,
             random : 0x1234_5678,
             shared : None,
+            mutes_lobby : false,
             missing : Vec::new(),
         }
+    }
+}
+
+/// `base` is where the events of a sequence are.
+fn is_lobby_music(mem : &mut Memory, base : u32) -> bool {
+    let file = base.wrapping_sub(FILE_HEADER);
+    let (size, sum) = LOBBY_MUSIC;
+    mem.read32(file) == FILE_START && mem.read32(file + 8) == size && {
+        let bytes : Vec<u8> = (0..size).map(|n| mem.read8(file + n)).collect();
+        crc32fast::hash(&bytes) == sum
     }
 }
 
@@ -142,6 +166,7 @@ impl Sequencer {
             speed : 256,
             collected : TICK,
             bank,
+            is_lobby : is_lobby_music(mem, base),
             ..Player::default()
         };
         if self.shared.is_some() {
@@ -158,6 +183,12 @@ impl Sequencer {
             }
         }
         self.players[player].active = true;
+    }
+
+    /// The player `n` plays the music of the lobby, as far as a test is concerned.
+    #[cfg(test)]
+    pub fn set_lobby(&mut self, n : usize) {
+        self.players[n].is_lobby = true;
     }
 
     fn add_track(&mut self, player : usize, n : usize) -> Option<usize> {
@@ -572,7 +603,8 @@ impl Sequencer {
     /// What the player and the track add to their notes, 0x023897a4.
     fn shape(&self, player : usize, track : usize) -> Shape {
         let (player, track) = (&self.players[player], &self.tracks[track]);
-        let volume = [player.volume, track.volume, track.expression].map(decibels).iter().sum::<i32>();
+        let is_muted = self.mutes_lobby && player.is_lobby;
+        let volume = if is_muted { i32::MIN } else { [player.volume, track.volume, track.expression].map(decibels).iter().sum::<i32>() };
         Shape {
             volume : volume.max(i16::MIN as i32) as i16,
             fade : player.fade,

@@ -19,6 +19,8 @@ Cing.
 - Sharper characters and drawings, and 3D scenes at the full resolution of the window
 - **Fast forward**, up to three times the usual speed
 - **Instant text** instead of letter by letter, if you want
+- **Lobby music** in Hotel Dusk can be turned off. The game plays the same piece while you
+  walk through most of the hotel, so it is silent there, too
 - **Past dialogue**: read again what was said
 - A button that **skips a puzzle** if you are stuck
 - **Copies of your saved games**, made before the game overwrites the old one

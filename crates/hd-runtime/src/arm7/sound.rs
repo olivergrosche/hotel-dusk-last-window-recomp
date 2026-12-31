@@ -114,6 +114,7 @@ impl Sound {
         for list in std::mem::take(&mut self.lists) {
             self.run_commands(mem, list);
         }
+        self.sequencer.mutes_lobby = mem.video.input.no_lobby;
         self.sequencer.step(mem, &self.voices, moves);
     }
 
@@ -340,6 +341,32 @@ mod tests {
         let heard = heard.lock().unwrap();
         assert!(!heard[0] && heard[5] && heard[18] && !heard[35]);
         assert!(sound.missing().is_empty());
+    }
+
+    /// Without the music of the lobby there is silence, also in the middle of a note,
+    /// and it comes back. The game sees no difference.
+    #[test]
+    fn lobby_can_be_muted() {
+        let run = |is_lobby : bool| {
+            let (mut mem, mut sound) = play(&[0xE1, 240, 0, 60, 127, 60, 0xFF]);
+            let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let copy = heard.clone();
+            sound.output = Some(Box::new(move |samples| copy.lock().unwrap().push(samples.iter().any(|s| *s != [0, 0]))));
+            let mut busy = Vec::new();
+            for step in 0..80 {
+                if step == 2 && is_lobby {
+                    sound.sequencer.set_lobby(5);
+                }
+                mem.video.input.no_lobby = (20..40).contains(&step);
+                steps(&mut sound, &mut mem, 1);
+                busy.push((mem.read32(SHARED + 4), mem.read16(SHARED + 8)));
+            }
+            let heard = heard.lock().unwrap();
+            ([10, 30, 50].map(|step| heard[step]), busy)
+        };
+        let (other, lobby) = (run(false), run(true));
+        assert_eq!((other.0, lobby.0), ([true; 3], [true, false, true]));
+        assert_eq!(other.1, lobby.1);
     }
 
     /// Jumps repeat, calls return, and a second track plays along.

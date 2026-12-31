@@ -78,6 +78,7 @@ const GAP : &str = "PAGE_GAP";
 const SIZE : &str = "SIZE";
 const COVERS : &str = "BUTTONS_ON_PAGES";
 const INSTANT : &str = "INSTANT_TEXT";
+const LOBBY : &str = "LOBBY_MUSIC";
 const VOLUME : &str = "VOLUME";
 const LANGUAGE : &str = "LANGUAGE";
 const GAME_LANGUAGE : &str = "GAME_LANGUAGE";
@@ -281,6 +282,8 @@ pub struct Settings {
     pub covers : bool,
     /// Whether a text is there at once, not letter by letter.
     pub instant : bool,
+    /// Whether Hotel Dusk plays the music of its lobby.
+    pub lobby : bool,
     /// In percent.
     pub volume : u8,
     /// The language of the menu.
@@ -302,6 +305,7 @@ impl Default for Settings {
             size : 100,
             covers : false,
             instant : false,
+            lobby : true,
             volume : 100,
             menu : language::get(),
             game : if language::get() == Language::German { GameLanguage::German } else { GameLanguage::English },
@@ -384,6 +388,7 @@ impl Settings {
                 SIZE => settings.size = word.parse().map_or(settings.size, |size : u8| size.clamp(SMALLEST, 100)),
                 COVERS => settings.covers = word == "yes",
                 INSTANT => settings.instant = word == "yes",
+                LOBBY => settings.lobby = word != "no",
                 VOLUME => settings.volume = word.parse().map_or(settings.volume, |volume : u8| volume.min(100)),
                 // With everything else it stays as it is
                 LANGUAGE => settings.menu = LANGUAGES.iter().find(|(_, short, _)| *short == word).map_or(settings.menu, |(menu, ..)| *menu),
@@ -418,10 +423,10 @@ impl Settings {
             format!("{name} = {:?}{letter}\n", key.code)
         });
         let pads = LIST.iter().zip(&self.pads).map(|((name, ..), pad)| format!("{PAD}{name} = {}\n", pad.map_or(NO_PAD.into(), |pad| format!("{pad:?}"))));
-        let [soft, sharp, text, full, covers, instant] = [self.soft, self.sharp, self.text, self.full, self.covers, self.instant].map(|on| if on { "yes" } else { "no" });
+        let [soft, sharp, text, full, covers, instant, lobby] = [self.soft, self.sharp, self.text, self.full, self.covers, self.instant, self.lobby].map(|on| if on { "yes" } else { "no" });
         let language = LANGUAGES.iter().find(|(menu, ..)| *menu == self.menu).map_or("en", |(_, short, _)| short);
         let game = GAME_LANGUAGES.iter().find(|(game, ..)| *game == self.game).map_or("en", |(_, short, _)| short);
-        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{SIZE} = {}\n{COVERS} = {covers}\n{INSTANT} = {instant}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.size, self.volume);
+        let rest = format!("{SOFT} = {soft}\n{SHARP} = {sharp}\n{TEXT} = {text}\n{FULL} = {full}\n{GAP} = {}\n{SIZE} = {}\n{COVERS} = {covers}\n{INSTANT} = {instant}\n{LOBBY} = {lobby}\n{VOLUME} = {}\n{LANGUAGE} = {language}\n{GAME_LANGUAGE} = {game}\n", self.gap, self.size, self.volume);
         [LAYOUT.to_string()].into_iter().chain(keys).chain(pads).chain([rest]).collect()
     }
 }
@@ -491,7 +496,7 @@ mod tests {
     /// What is written is read back, also after keys have changed places.
     #[test]
     fn file() {
-        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, size : 80, covers : true, instant : true, volume : 35, menu : Language::Turkish, game : GameLanguage::Spanish, ..Settings::default() };
+        let mut settings = Settings { soft : true, sharp : false, text : true, full : true, gap : 0, size : 80, covers : true, instant : true, lobby : false, volume : 35, menu : Language::Turkish, game : GameLanguage::Spanish, ..Settings::default() };
         settings.set_pad(0, Pad::RightThumb);
         settings.set_pad(3, Pad::East);
         settings.set_key(3, Key::new(KeyCode::Quote, Some('i')).unwrap());
