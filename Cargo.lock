@@ -906,15 +906,15 @@ dependencies = [
 
 [[package]]
 name = "hd-arm"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "hd-format"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "hd-recomp"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "hd-arm",
  "hd-rom",
@@ -922,11 +922,11 @@ dependencies = [
 
 [[package]]
 name = "hd-rom"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "hd-runtime"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cc",
  "chrono",
