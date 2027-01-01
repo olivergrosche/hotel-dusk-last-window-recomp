@@ -3,6 +3,7 @@ package hoteldusk;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.view.WindowManager;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -123,6 +124,10 @@ public class Start extends Game {
 
     private void ask(Intent intent, int wish) {
         language = findLanguage();
+        // Otherwise it begins with the files that were used last, where a ROM that was
+        // copied from a PC is missing. A device that does not know this folder ignores it
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
         try {
             startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), wish);
         } catch (android.content.ActivityNotFoundException e) {
