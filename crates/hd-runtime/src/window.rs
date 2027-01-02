@@ -123,6 +123,48 @@ fn middle(fingers : impl Iterator<Item = (u8, u8)>) -> Pen {
     (count > 0).then(|| ((x / count) as u8, (y / count) as u8))
 }
 
+/// A finger on the left page that walks: it pulls Kyle like a stick that is where the
+/// finger came down. A short tap there still goes on with a text, see `tap.rs`.
+struct Walk {
+    finger : Finger,
+    /// The middle of the stick, in pixels of the book.
+    start : (f32, f32),
+    /// It has left the middle, and is no tap any more.
+    moves : bool,
+}
+
+/// How far the finger has to go before he walks, and how far the middle of the stick is
+/// behind it at most: so he turns back at once, wherever the finger is by then.
+const STICK_REST : f32 = 10.0;
+const STICK_LENGTH : f32 = 40.0;
+
+/// Two directions count from here on, as a part of the whole way: eight equal parts.
+const STICK_BOTH : f32 = 0.383;
+
+/// The D-pad, with which the games let him walk and turn.
+const WALK : [Action; 4] = [Action::Button(1 << 4), Action::Button(1 << 5), Action::Button(1 << 6), Action::Button(1 << 7)];
+
+impl Walk {
+    /// None for a finger that comes down somewhere else.
+    fn begin(finger : Finger, start : (f32, f32)) -> Option<Walk> {
+        let is_left = (0.0..PAGE_WIDTH as f32).contains(&start.0) && (0.0..BOOK_HEIGHT as f32).contains(&start.1);
+        is_left.then_some(Walk { finger, start, moves : false })
+    }
+
+    /// The finger is here now. Returns what it holds.
+    fn pull(&mut self, at : (f32, f32)) -> Vec<Action> {
+        let (x, y) = (at.0 - self.start.0, at.1 - self.start.1);
+        let far = x.hypot(y);
+        if far < STICK_REST {
+            return Vec::new();
+        }
+        self.moves = true;
+        let behind = (1.0 - STICK_LENGTH / far).max(0.0);
+        self.start = (self.start.0 + x * behind, self.start.1 + y * behind);
+        WALK.into_iter().zip([-y, y, -x, x]).filter(|(_, part)| *part > far * STICK_BOTH).map(|(action, _)| action).collect()
+    }
+}
+
 /// Opens and closes the menu.
 const MENU : KeyCode = KeyCode::F1;
 /// Switches between a window and the whole monitor. Alt and Enter do the same.
@@ -259,6 +301,7 @@ pub fn run(
         picture : Vec::new(),
         mouse : None,
         fingers : Vec::new(),
+        walk : None,
         pushed : Vec::new(),
         is_fast : false,
         keys : Vec::new(),
@@ -307,6 +350,7 @@ struct Book {
     mouse : Option<PhysicalPosition<f64>>,
     /// Where they press, in pixels of the window.
     fingers : Vec<(Finger, PhysicalPosition<f64>)>,
+    walk : Option<Walk>,
     /// The fingers that hold a button on the screen. They are not pens.
     pushed : Vec<(u64, Button)>,
     /// The switch on the screen is on.
@@ -473,6 +517,9 @@ impl ApplicationHandler<Event> for Book {
                     _ => return,
                 };
                 let at = self.mouse.filter(|_| state.is_pressed());
+                if finger == Finger::Mouse && let Some(at) = at {
+                    self.walk = Walk::begin(finger, in_book(at, screen.place()));
+                }
                 press(&mut self.fingers, finger, at);
             }
             WindowEvent::Touch(touch) => {
@@ -495,6 +542,9 @@ impl ApplicationHandler<Event> for Book {
                     self.pushed.retain(|(id, _)| *id != touch.id);
                 }
                 let down = down && !self.pushed.iter().any(|(id, _)| *id == touch.id);
+                if down && touch.phase == TouchPhase::Started && self.walk.is_none() {
+                    self.walk = Walk::begin(Finger::Touch(touch.id), in_book(touch.location, screen.place()));
+                }
                 press(&mut self.fingers, Finger::Touch(touch.id), down.then_some(touch.location));
             }
             WindowEvent::KeyboardInput { event : key, .. } => {
@@ -786,12 +836,22 @@ impl Book {
         held.extend(self.is_fast.then_some(Action::Fast));
         self.mouse.into_iter().for_each(|mouse| follow(&mut self.fingers, &held, mouse));
         let place = screen.place();
-        let pen = middle(self.fingers.iter().filter_map(|(_, at)| {
+        let walking = self.walk.as_ref().and_then(|walk| self.fingers.iter().find(|(finger, _)| *finger == walk.finger)).map(|(_, at)| in_book(*at, place));
+        match (&mut self.walk, walking) {
+            (Some(walk), Some(at)) => held.extend(walk.pull(at)),
+            // It was lifted
+            _ => self.walk = None,
+        }
+        // It may slide onto the other page, and does not press there
+        let walker = self.walk.as_ref().filter(|walk| walk.moves).map(|walk| walk.finger);
+        let others = || self.fingers.iter().filter(|(finger, _)| Some(*finger) != walker);
+        let pen = middle(others().filter_map(|(_, at)| {
             let (x, y) = in_book(*at, place);
             pen(x, y, self.settings.gap)
         }));
+        let touched = others().next().is_some();
         let mut shared = self.shared.0.lock().unwrap();
-        shared.input = Input { pen, touched : !self.fingers.is_empty(), instant : self.settings.instant, no_lobby : !self.settings.lobby, ..input(&held) };
+        shared.input = Input { pen, touched, instant : self.settings.instant, no_lobby : !self.settings.lobby, ..input(&held) };
         shared.paused = menu.is_open;
         self.control.fast.store(shared.input.fast, Relaxed);
         self.shared.1.notify_one();
@@ -1038,6 +1098,26 @@ mod tests {
         assert!(fingers.is_empty());
         let steered = |motion| steered(at(10.0, 20.5), motion, PhysicalSize::new(100, 50));
         assert_eq!([steered([0.25, -0.5]), steered([-20.0, 99.0])], [at(10.25, 20.0), at(0.0, 49.0)]);
+    }
+
+    /// A finger on the left page is a stick where it came down. A tap is none, and the
+    /// way back counts at once, also after a long way.
+    #[test]
+    fn walk_on_the_left_page() {
+        let [up, down, left, right] = WALK;
+        let same = |found : Vec<Action>, wanted : &[Action]| input(&found) == input(wanted) && found.len() == wanted.len();
+        assert!(Walk::begin(Finger::Touch(1), (PAGE_WIDTH as f32, 50.0)).is_none());
+        assert!(Walk::begin(Finger::Touch(1), (-1.0, 50.0)).is_none());
+        let mut walk = Walk::begin(Finger::Touch(1), (100.0, 100.0)).unwrap();
+        assert!(walk.pull((106.0, 95.0)).is_empty() && !walk.moves);
+        assert!(same(walk.pull((102.0, 70.0)), &[up]) && walk.moves);
+        assert!(same(walk.pull((125.0, 75.0)), &[up, right]));
+        assert!(same(walk.pull((70.0, 105.0)), &[left]));
+        assert!(same(walk.pull((100.0, 130.0)), &[down]));
+        // Far beyond the length of the stick, and then a little back
+        assert!(same(walk.pull((300.0, 100.0)), &[right]));
+        assert!(walk.pull((262.0, 100.0)).is_empty());
+        assert!(same(walk.pull((245.0, 100.0)), &[left]));
     }
 
     /// The mouse points at the same pixel in a window of any size.
