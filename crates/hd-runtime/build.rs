@@ -11,6 +11,19 @@ fn main() {
     // The folders are those of hd-recomp
     compile("../../generated", "hd", "has_generated");
     compile("../../generated-lw", "lw", "has_generated_lw");
+    show_icon();
+}
+
+/// The picture that Windows shows for the program. Without the tools for it the program
+/// still works.
+fn show_icon() {
+    println!("cargo::rerun-if-changed=src/front/icon.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "windows") {
+        let result = winresource::WindowsResource::new().set_icon("src/front/icon.ico").compile();
+        if let Err(error) = result {
+            println!("cargo::warning=no icon: {error}");
+        }
+    }
 }
 
 /// The tables have the name of the game in front.

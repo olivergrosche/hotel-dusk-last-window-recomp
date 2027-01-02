@@ -93,13 +93,20 @@ fn bold_font() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 
-/// The picture, which is a part of the program.
-fn load() -> ColorImage {
-    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("front/picture.png")));
+/// The size and the bytes of a picture that is a part of the program.
+pub fn pixels(file : &[u8]) -> ([usize; 2], Vec<u8>) {
+    let decoder = png::Decoder::new(std::io::Cursor::new(file));
     let mut reader = decoder.read_info().expect("the picture is a png");
     let mut bytes = vec![0; reader.output_buffer_size().expect("the picture is small")];
     let info = reader.next_frame(&mut bytes).expect("the picture is whole");
-    ColorImage::from_rgb([info.width as usize, info.height as usize], &bytes[..info.buffer_size()])
+    bytes.truncate(info.buffer_size());
+    ([info.width as usize, info.height as usize], bytes)
+}
+
+/// The picture, without transparent parts.
+fn load() -> ColorImage {
+    let (size, bytes) = pixels(include_bytes!("front/picture.png"));
+    ColorImage::from_rgb(size, &bytes)
 }
 
 /// The fonts for this page, besides those that the menu has.

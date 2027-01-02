@@ -49,6 +49,8 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }
+# The icon of the program for Windows
+winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 hd-format.workspace = true

@@ -50,10 +50,10 @@ game takes a few seconds longer. The start page also has the settings, the contr
 and your saved games. The F1 menu in a game has a button that leads back to it.
 
 **Android** (8 or newer, 64-bit ARM, Vulkan): install the `.apk`, open the app and add
-your ROMs. Play with your finger on the right page. On the left page you
-walk the way Kyle looks: drag up to go forward, and to the side to look around. The buttons are next to the pages, and "Fast" stays on until you touch it
-again. The saved games are inside the app and are deleted with it, so export yours
-before you uninstall it.
+your ROMs. Play with your finger on the right page. On the left page you walk the way
+Kyle looks: drag up to go forward, and to the side to look around. The buttons are next
+to the pages, and "Fast" stays on until you touch it again. The saved games are inside
+the app and are deleted with it, so export yours before you uninstall it.
 
 You hold the console like a book, so the two screens are its two pages. The pen works on
 the right page.

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desert behind the sign -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="0" android:endX="54" android:endY="108">
+                <item android:offset="0" android:color="#FF3FA5B9" />
+                <item android:offset="0.55" android:color="#FF8FD0C8" />
+                <item android:offset="0.8" android:color="#FFF6E3B4" />
+                <item android:offset="1" android:color="#FFF6E3B4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#D9906F" android:pathData="M0,76h14l5,-11h17l4,7h10l3,4h55v10h-108z" />
+    <path android:fillColor="#BF6A53" android:pathData="M0,80h70l4,-8h16l4,8h14v8h-108z" />
+    <path android:fillColor="#EFC88E" android:pathData="M0,84h108v24h-108z" />
+    <path android:fillColor="#6D7387" android:pathData="M58,108L70,84h3L108,104v4z" />
+    <path android:fillColor="#F2EAD6" android:pathData="M58,108L70,84h1.2L62,108z" />
+    <path android:fillColor="#C08A66" android:pathData="M26,97q14,-4 30,0z" />
+</vector>

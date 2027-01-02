@@ -937,6 +937,7 @@ fn open(events : &ActiveEventLoop, title : Option<Title>, gap : u8) -> Result<(A
     let size = PhysicalSize::new(book.0 as f32 * scale, book.1 as f32 * scale);
     let options = Window::default_attributes()
         .with_title(title.map_or("Hotel Dusk / Last Window", Title::name))
+        .with_window_icon(icon())
         .with_inner_size(size)
         .with_min_inner_size(PhysicalSize::new(widest.0, widest.1))
         .with_visible(false);
@@ -952,6 +953,12 @@ fn open(events : &ActiveEventLoop, title : Option<Title>, gap : u8) -> Result<(A
     screen.show(None)?;
     window.set_visible(true);
     Ok((window, screen, painter))
+}
+
+/// The picture in the title and in the task bar. Android has its own.
+fn icon() -> Option<winit::window::Icon> {
+    let (size, pixels) = crate::front::pixels(include_bytes!("front/icon.png"));
+    winit::window::Icon::from_rgba(pixels, size[0] as u32, size[1] as u32).ok()
 }
 
 /// The place in the book for one in the window.
