@@ -1,7 +1,7 @@
 //! The two 2D engines, drawn line by line. Source: GBATEK, "DS Video" and the
 //! "LCD" chapters of the GBA for what both have in common.
 
-use crate::{Memory, arm7, legible};
+use crate::{Memory, arm7, legible, walk};
 use crate::artist::{self, Artist, Registers, Studio};
 use crate::io::DISPCAPCNT;
 use crate::letters::{self, SIZE, Shape};
@@ -40,6 +40,8 @@ pub struct Input {
     pub instant : bool,
     /// The music of the lobby in Hotel Dusk shall be silent.
     pub no_lobby : bool,
+    /// Walks the way Kyle looks: to the right and forward, each from -1 to 1.
+    pub stick : Option<[f32; 2]>,
 }
 
 /// A pixel of a finished screen. `color` alone is the picture of the DS, unless
@@ -142,7 +144,8 @@ pub fn line_started(mem : &mut Memory, line : usize) {
         artist::finish_picture(mem);
         mem.video.capture = None;
         let input = mem.video.player.as_mut().map(|player| player()).unwrap_or_default();
-        mem.video.input = mem.tap.note(input, mem.io.frame);
+        let input = mem.tap.note(input, mem.io.frame);
+        mem.video.input = walk::press(mem, input);
         mem.io.show_buttons(mem.video.input.buttons);
         arm7::show_buttons(mem);
     } else if line == SCENE_START {

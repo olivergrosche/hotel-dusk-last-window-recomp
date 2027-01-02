@@ -80,6 +80,8 @@ IMPORT(void, wait_checked, (Cpu *cpu, Memory *mem))
 
 /* Called after the game looked whether the pen is on the arrow under a text. */
 IMPORT(void, arrow_checked, (Cpu *cpu, Memory *mem))
+IMPORT(void, goal_known, (Cpu *cpu, Memory *mem))
+IMPORT(void, angle_known, (Cpu *cpu, Memory *mem))
 
 /* Called before the game goes on with the story of a save. */
 IMPORT(void, save_loaded, (const Cpu *cpu, Memory *mem))

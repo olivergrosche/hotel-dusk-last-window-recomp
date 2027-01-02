@@ -60,7 +60,7 @@ const LAST_WINDOW: [(u32, &str); 5] = [
     (0x0204_6F9C, "wait_checked"),
 ];
 
-const HOTEL_DUSK: [(u32, &str); 9] = [
+const HOTEL_DUSK: [(u32, &str); 11] = [
     (0x020C_9900, "overlay_started"),
     (0x0203_0A1C, "camera_placed"),
     (0x0200_B444, "process_made"),
@@ -70,6 +70,8 @@ const HOTEL_DUSK: [(u32, &str); 9] = [
     (0x0204_446C, "letters_counted"),
     (0x0204_5684, "arrow_checked"),
     (0x0207_8A40, "save_loaded"),
+    (0x0202_DDF8, "goal_known"),
+    (0x0202_E320, "angle_known"),
 ];
 
 /// What `translate` did.

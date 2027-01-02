@@ -8,7 +8,7 @@
 
 use crate::dialogue::{self, Saying};
 use crate::puzzle::SkipButton;
-use crate::{Cpu, Memory};
+use crate::{Cpu, Memory, walk};
 use std::sync::atomic::Ordering::Relaxed;
 
 // What the values on the stack of a script are. They have two words: this and the
@@ -201,11 +201,12 @@ fn skip(cpu : &mut Cpu, mem : &mut Memory) {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn script_calls_other(cpu : *const Cpu, mem : *mut Memory) {
     let (cpu, mem) = unsafe { (&*cpu, &mut *mem) };
+    // The number of the variable comes first
+    let (name, count) = call(mem, cpu.r[2] + 1);
+    walk::script_calls(cpu, mem, count, |mem, text| is_called(cpu, mem, name, text));
     if !mem.script.fills {
         return;
     }
-    // The number of the variable comes first
-    let (name, count) = call(mem, cpu.r[2] + 1);
     if count == 1 && mem.read32(cpu.r[6] - 8) == STRING && is_called(cpu, mem, name, "checkPRMessage") {
         let person = mem.script.person.take();
         mem.script.fills = false;

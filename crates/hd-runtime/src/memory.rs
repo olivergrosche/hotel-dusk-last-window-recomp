@@ -11,6 +11,7 @@ use crate::tap::Tap;
 use crate::threads::Threads;
 use crate::video::Video;
 use crate::vram::{Vram, cpu_area};
+use crate::walk::Walk;
 use hd_rom::Title;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -60,6 +61,7 @@ pub struct Memory {
     pub dialogue : Log,
     pub tap : Tap,
     pub achievements : Achievements,
+    pub walk : Walk,
 }
 
 impl Default for Memory {
@@ -87,6 +89,7 @@ impl Default for Memory {
             script : Script::default(),
             dialogue : Log::default(),
             tap : Tap::default(),
+            walk : Walk::default(),
             achievements : Achievements::default(),
         }
     }

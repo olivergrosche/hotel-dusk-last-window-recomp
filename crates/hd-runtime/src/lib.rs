@@ -35,6 +35,7 @@ mod threads;
 mod timers;
 pub mod video;
 mod vram;
+mod walk;
 
 pub use arm7::rumble::RumbleOutput;
 pub use arm7::save::Save;
